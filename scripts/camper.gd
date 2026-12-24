@@ -1,0 +1,339 @@
+class_name Camper
+extends Node3D
+## De camper: rijden, vering, botsen, schade en alles wat eraan vastzit.
+
+signal hit(speed: float)
+signal scraped(at: Vector3)
+signal landed(force: float)
+
+const WHEELS := [Vector3(0.87, 0.37, -1.82), Vector3(-0.87, 0.37, -1.82), Vector3(0.87, 0.37, 1.62), Vector3(-0.87, 0.37, 1.62)]
+const TURRET := Vector3(0, 2.40, -0.42)
+
+var world: World
+var yaw := 0.0
+var vel := Vector3.ZERO
+var grounded := true
+var throttle := 0.0
+var steer := 0.0
+var brake := false
+## Vermogen, ram- en pantserwaarden komen uit de garage.
+var power := 1.0
+var hp := 100.0
+var max_hp := 100.0
+var shield := 0.0
+var max_shield := 0.0
+var fuel := 100.0
+var tank := 100.0
+var on_road := true
+var surface := {}
+var lamps := 0.0
+
+var body := Node3D.new()
+var turret := Node3D.new()
+var barrel: Node3D
+var pods: Node3D
+var gunner_seat := Node3D.new()
+var muzzle := Node3D.new()
+var pod_muzzle := Node3D.new()
+var paint := ShaderMaterial.new()
+var parts := {}
+
+var _wheels: Array[Node3D] = []
+var _spin := 0.0
+var _steer := 0.0
+var _heights := PackedFloat32Array([0, 0, 0, 0])
+var _basis := Basis.IDENTITY
+var _lean := Vector2.ZERO
+var _last_vf := 0.0
+var _head := SpotLight3D.new()
+var _bubble := MeshInstance3D.new()
+var _bubble_mat := ShaderMaterial.new()
+var _flash := 0.0
+var _since_hit := 99.0
+var _recoil := 0.0
+var _lamp_mats: Array[StandardMaterial3D] = []
+var _tail: StandardMaterial3D
+
+
+func _init() -> void:
+	add_child(body)
+	var m := Models.make("camper")
+	var holder := Node3D.new()
+	holder.rotation.y = PI
+	body.add_child(holder)
+	holder.add_child(m)
+	paint.shader = preload("res://shaders/camper.gdshader")
+	paint.set_shader_parameter("noise", preload("res://textures/noise.webp"))
+	for n: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+		parts[String(n.name)] = n
+		for s in n.mesh.get_surface_count():
+			var mat := n.mesh.surface_get_material(s) as StandardMaterial3D
+			if mat == null:
+				continue
+			if mat.resource_name == "koets":
+				n.set_surface_override_material(s, paint)
+			elif mat.resource_name == "koplamp":
+				_lamp_mats.append(mat)
+			elif mat.resource_name == "achterlicht":
+				_tail = mat
+	var w: MeshInstance3D = parts["Wiel"]
+	for i in 4:
+		var hub := Node3D.new()
+		body.add_child(hub)
+		hub.position = WHEELS[i]
+		var k: MeshInstance3D = w.duplicate()
+		hub.add_child(k)
+		k.rotation.y = 0.0 if WHEELS[i].x > 0 else PI
+		_wheels.append(hub)
+	w.hide()
+	turret.position = TURRET
+	body.add_child(turret)
+	for q: String in ["Koepel", "Loop", "Raketten"]:
+		var g: Node3D = parts[q]
+		g.reparent(turret, false)
+		g.transform = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+	barrel = Node3D.new()
+	turret.add_child(barrel)
+	barrel.position = Vector3(0, 0.40, -0.30)
+	parts["Loop"].reparent(barrel, false)
+	parts["Koepel"].position = Vector3(0, 0.0, -0.30)
+	pods = Node3D.new()
+	turret.add_child(pods)
+	pods.position = Vector3(0.62, 0.42, -0.2)
+	parts["Raketten"].reparent(pods, false)
+	muzzle.position = Vector3(0, 0, -1.2)
+	barrel.add_child(muzzle)
+	pod_muzzle.position = Vector3(0, 0, -0.6)
+	pods.add_child(pod_muzzle)
+	gunner_seat.position = Vector3(0, -1.02, 0.24)
+	turret.add_child(gunner_seat)
+	_head.position = Vector3(0, 2.5, -2.2)
+	_head.rotation.x = -0.17
+	_head.spot_range = 95.0
+	_head.spot_angle = 34.0
+	_head.spot_attenuation = 0.9
+	_head.light_color = Color(1.0, 0.9, 0.72)
+	_head.light_energy = 0.0
+	body.add_child(_head)
+	var sp := SphereMesh.new()
+	sp.radius = 1.0
+	sp.height = 2.0
+	sp.radial_segments = 40
+	sp.rings = 20
+	_bubble.mesh = sp
+	_bubble.scale = Vector3(2.35, 2.5, 4.1)
+	_bubble.position.y = 1.35
+	_bubble_mat.shader = preload("res://shaders/shield.gdshader")
+	_bubble.material_override = _bubble_mat
+	_bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bubble.hide()
+	add_child(_bubble)
+	fit({})
+
+
+## Laat zien wat er in de garage gekocht is.
+func fit(up: Dictionary) -> void:
+	parts["Bumper"].visible = up.get("ram", 0) > 0
+	pods.visible = up.get("raket", 0) > 0
+	for i in 3:
+		parts["Pantser%d" % (i + 1)].visible = up.get("pantser", 0) > [0, 1, 3][i]
+
+
+func place(p: Vector3, dir: Vector3) -> void:
+	yaw = atan2(-dir.x, -dir.z)
+	vel = Vector3.ZERO
+	position = Vector3(p.x, Island.ground(p.x, p.z, p.y), p.z)
+	grounded = true
+	_basis = Basis(Vector3.UP, yaw)
+	_settle(1.0)
+
+
+func forward() -> Vector3:
+	return Vector3(-sin(yaw), 0, -cos(yaw))
+
+
+func right() -> Vector3:
+	return Vector3(cos(yaw), 0, -sin(yaw))
+
+
+func speed() -> float:
+	return vel.dot(forward())
+
+
+func aim_at(p: Vector3, delta: float) -> void:
+	var l := body.global_transform.affine_inverse() * p - TURRET - Vector3(0, 0.4, 0)
+	turret.rotation.y = lerp_angle(turret.rotation.y, atan2(-l.x, -l.z), minf(1.0, delta * 14.0))
+	var pitch := clampf(atan2(l.y, Vector2(l.x, l.z).length()), -0.5, 1.25)
+	barrel.rotation.x = lerp_angle(barrel.rotation.x, pitch, minf(1.0, delta * 14.0))
+	pods.rotation.x = barrel.rotation.x
+
+
+func recoil() -> void:
+	_recoil = 1.0
+
+
+func damage(amount: float) -> void:
+	_since_hit = 0.0
+	if shield > 0.0:
+		_flash = 1.0
+		var used := minf(shield, amount)
+		shield -= used
+		amount -= used
+	hp = maxf(0.0, hp - amount)
+
+
+func step(delta: float) -> void:
+	var f := forward()
+	var r := right()
+	surface = Island.road(position.x, position.z, position.y)
+	on_road = not surface.is_empty() and surface.dist < surface.width * 0.5 + 0.7 and absf(surface.y - position.y) < 4.0
+	var dirt_road: bool = on_road and Island.roads[surface.road].name == "Guigui"
+	var vf := vel.dot(f)
+	var vl := vel.dot(r)
+	var top := (29.0 if on_road and not dirt_road else 16.0) * (0.82 + power * 0.18)
+	var empty := fuel <= 0.0
+	if empty:
+		top = 4.5
+	_steer = move_toward(_steer, steer, delta * (3.4 if absf(steer) > 0.05 else 5.0))
+	if grounded:
+		var nn := _basis.y
+		var steep := smoothstep(0.80, 0.66, nn.y) * (0.0 if on_road else 1.0)
+		if throttle > 0.0 and vf > -0.5:
+			vf += throttle * (8.6 * (0.8 + power * 0.2)) * clampf(1.0 - vf / top, -0.35, 1.0) * delta * (1.0 - steep)
+		elif throttle < 0.0 and vf < 0.5:
+			vf += throttle * 7.0 * clampf(1.0 + vf / 8.0, 0.0, 1.0) * delta
+		elif absf(throttle) > 0.0:
+			vf = move_toward(vf, 0.0, absf(throttle) * 21.0 * delta)
+		else:
+			vf = move_toward(vf, 0.0, (1.2 + absf(vf) * 0.10) * delta)
+		if not on_road and absf(vf) > 14.0:
+			vf = move_toward(vf, signf(vf) * 14.0, 9.0 * delta)
+		if brake:
+			vf = move_toward(vf, 0.0, 9.0 * delta)
+		var grip := 1.5 if brake else (7.0 if on_road else 4.0)
+		vl *= exp(-grip * (1.0 - steep * 0.8) * delta)
+		var rate := lerpf(1.55, 0.72, clampf(absf(vf) / 26.0, 0.0, 1.0)) * (1.45 if brake else 1.0)
+		yaw -= _steer * clampf(vf / 7.0, -1.0, 1.0) * rate * delta
+		vel.x = f.x * vf + r.x * vl
+		vel.z = f.z * vf + r.z * vl
+		# Hellingen trekken aan de camper, maar op een gewone weg blijft hij staan.
+		var pull := Vector3(nn.x, 0, nn.z) * 9.8
+		if on_road and absf(vf) < 0.6 and throttle == 0.0:
+			pull = Vector3.ZERO
+		vel += pull * delta * (0.35 + steep * 1.6)
+	var old := position
+	position.x += vel.x * delta
+	position.z += vel.z * delta
+	_rails()
+	_obstacles(old)
+	_settle(delta)
+	var acc := (vf - _last_vf) / maxf(delta, 0.001)
+	_last_vf = vf
+	_lean = _lean.lerp(Vector2(clampf(acc * 0.006, -0.07, 0.07), clampf(_steer * vf * 0.0042, -0.10, 0.10)), minf(1.0, delta * 6.0))
+	_spin -= vf * delta / 0.37
+	fuel = maxf(0.0, fuel - (absf(vf) * 0.0142 + absf(throttle) * 0.07) * delta)
+	_since_hit += delta
+	if _since_hit > 6.0:
+		shield = minf(max_shield, shield + max_shield * 0.12 * delta)
+
+
+func _settle(delta: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	var lowest := INF
+	for i in 4:
+		var w = position + b * (WHEELS[i] * Vector3(1, 0, 1))
+		_heights[i] = Island.ground(w.x, w.z, position.y)
+		lowest = minf(lowest, _heights[i])
+	var fr := (_heights[0] + _heights[1]) * 0.5
+	var re := (_heights[2] + _heights[3]) * 0.5
+	var ri := (_heights[0] + _heights[2]) * 0.5
+	var le := (_heights[1] + _heights[3]) * 0.5
+	var g := (fr + re) * 0.5
+	var mid := Island.ground(position.x, position.z, position.y)
+	if mid > g + 0.25:
+		g = mid - 0.25
+	vel.y -= 21.0 * delta
+	var y := position.y + vel.y * delta
+	if y <= g or (grounded and y - g < 0.22 and vel.y < 3.5):
+		var climb := clampf((g - position.y) / maxf(delta, 0.001), -14.0, 11.0)
+		if not grounded and vel.y - minf(climb, 0.0) < -5.0:
+			landed.emit(-(vel.y - minf(climb, 0.0)))
+		position.y = g
+		vel.y = climb if delta < 0.9 else 0.0
+		grounded = true
+	else:
+		position.y = y
+		grounded = false
+	if grounded:
+		var fwd := Vector3(0, fr - re, -3.44).normalized()
+		var side := Vector3(1.74, ri - le, 0).normalized()
+		var up := side.cross(fwd).normalized()
+		var goal := (b * Basis(fwd.cross(up).normalized(), up, -fwd)).orthonormalized()
+		_basis = goal if delta > 0.9 else _basis.slerp(goal, minf(1.0, delta * 13.0)).orthonormalized()
+	else:
+		_basis = _basis.slerp((b * Basis(Vector3.RIGHT, -0.10)).orthonormalized(), minf(1.0, delta * 1.1)).orthonormalized()
+	basis = _basis
+
+
+func _rails() -> void:
+	var r := Island.road(position.x, position.z, position.y)
+	if r.is_empty() or r.rails == 0 or absf(r.y - position.y) > 2.2:
+		return
+	var lim: float = r.width * 0.5 - 0.95
+	var s := signf(r.d)
+	if not (r.rails & (1 if s > 0 else 2)) or absf(r.d) < lim or absf(r.d) > r.width * 0.5 + 1.6:
+		return
+	var side := Vector3(-r.dir.z, 0, r.dir.x) * s
+	position -= side * (absf(r.d) - lim)
+	var out := vel.dot(side)
+	if out > 0.0:
+		vel -= side * out * 1.18
+		var along := forward().dot(r.dir)
+		yaw = lerp_angle(yaw, atan2(-r.dir.x * signf(along), -r.dir.z * signf(along)), 0.06)
+		if absf(speed()) > 3.0:
+			scraped.emit(position + side * 1.05 + Vector3(0, 0.7, 0))
+		if out > 6.0:
+			hit.emit(out)
+
+
+func _obstacles(_old: Vector3) -> void:
+	if world == null:
+		return
+	for k: float in [-1.75, 0.0, 1.75]:
+		var c := position + forward() * k
+		var push := world.block(c.x, c.z, position.y, 1.05)
+		if push == Vector2.ZERO:
+			continue
+		var n := Vector3(push.x, 0, push.y)
+		position += n
+		n = n.normalized()
+		var into := -vel.dot(n)
+		if into > 0.0:
+			vel += n * into * 1.25
+			if into > 4.0:
+				hit.emit(into)
+
+
+func animate(delta: float, night: float) -> void:
+	body.basis = Basis.from_euler(Vector3(_lean.x, 0, _lean.y))
+	for i in 4:
+		var hub := _wheels[i]
+		var w: Vector3 = WHEELS[i]
+		var rest := global_transform * (w * Vector3(1, 0, 1))
+		var off := clampf(_heights[i] - rest.y, -0.10, 0.12) if grounded else -0.10
+		hub.position.y = lerpf(hub.position.y, w.y + off, minf(1.0, delta * 18.0))
+		hub.basis = Basis(Vector3.UP, -_steer * 0.5 if i < 2 else 0.0) * Basis(Vector3.RIGHT, _spin)
+	_recoil = maxf(0.0, _recoil - delta * 12.0)
+	parts["Loop"].position.z = _recoil * 0.09
+	lamps = move_toward(lamps, 1.0 if night > 0.12 else 0.0, delta * 2.0)
+	_head.light_energy = lamps * 55.0
+	_head.visible = lamps > 0.01
+	for m in _lamp_mats:
+		m.emission_energy_multiplier = 0.25 + lamps * 5.0
+	if _tail:
+		_tail.emission_energy_multiplier = 0.3 + lamps * 0.8 + (2.5 if brake or (throttle < 0.0 and speed() > 1.0) else 0.0)
+	paint.set_shader_parameter("night", lamps)
+	paint.set_shader_parameter("damage", clampf(1.0 - hp / max_hp, 0.0, 1.0))
+	_flash = maxf(0.0, _flash - delta * 2.2)
+	_bubble.visible = _flash > 0.01 or (max_shield > 0.0 and _since_hit < 1.0 and shield > 0.0)
+	_bubble_mat.set_shader_parameter("power", _flash)
