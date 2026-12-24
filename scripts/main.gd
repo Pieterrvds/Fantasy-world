@@ -666,6 +666,9 @@ func _walk(delta: float) -> void:
 			if c.cool <= 0.0:
 				c.cool = 0.34
 				_fire_rifle(c, foe.center() + Vector3(rng.randfn(0, 0.5), rng.randfn(0, 0.4), rng.randfn(0, 0.5)), 0.55)
+	for q: Walker in walkers.values():
+		var out := keep_from_camper(q.position, 0.35)
+		q.position += Vector3(out.x, 0, out.y)
 	# De camper blijft gewoon staan.
 	camper.throttle = 0.0
 	camper.brake = true

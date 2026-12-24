@@ -40,6 +40,16 @@ func _go() -> void:
 	check(game.phase == Game.PLAY, "spel start niet")
 	# Te voet naar de camper en instappen.
 	var t := 0.0
+	# Tegen de camper aan lopen: je mag er niet doorheen.
+	var nearest := 99.0
+	while t < 9.0:
+		var d := game.camper.position - game.me().position
+		nearest = minf(nearest, d.length())
+		game.cam_yaw = atan2(-d.x, -d.z)
+		game.controls.pilot = func() -> void: game.controls.move = Vector2(0, 1)
+		step(DT); t += DT
+	check(nearest > 1.2 and nearest < 5.0, "camper niet bereikt of erdoorheen gelopen: %.1f m" % nearest)
+	t = 0.0
 	while not game.driving and t < 20.0:
 		var d := game.camper.position - game.me().position
 		game.cam_yaw = atan2(-d.x, -d.z)
