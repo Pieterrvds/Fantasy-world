@@ -32,7 +32,11 @@ trollen en draken.
 | Kaart, reisboek, pauze | M, L, P |
 | Vast? Terug naar de weg | backspace |
 
-De turbo laadt op door te driften en beesten te overrijden. Op een aanraakscherm verschijnen knoppen.
+De turbo laadt op door te driften en beesten te overrijden.
+
+**Gsm en tablet** (Android, iPhone, iPad): hou je toestel liggend. Stuur met je linkerduim, kijk rond en vuur met rechts.
+Wie VUUR vasthoudt, volgt vanzelf het dichtste beest. Op een iPhone of iPad speel je op het volledige scherm via
+Deel > Zet op beginscherm.
 
 Het spel past de beeldkwaliteit zelf aan je computer aan. In het pauzemenu (P) kies je bij "Beeld" zelf een niveau.
 
@@ -49,7 +53,7 @@ godot --headless --path . -s tests/run.gd -- 0 4100 1
 ```
 
 De tweede opdracht laat een testspeler een stuk van de ringweg spelen (van meter, tot meter, toeval). `tests/play.gd` maakt
-foto's van het spel. Een push naar `main` test en publiceert het spel automatisch (`.github/workflows/pages.yml`).
+foto's van het spel en `tests/touch.gd` test de aanraakbediening. Een push naar `main` test en publiceert het spel automatisch (`.github/workflows/pages.yml`).
 
 | Map | Inhoud |
 |---|---|

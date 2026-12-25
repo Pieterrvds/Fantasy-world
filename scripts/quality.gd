@@ -22,6 +22,7 @@ var _count := 0
 var _good := 0.0
 var _cap := 3
 var _still := 2.0
+var _size := Vector2i.ZERO
 
 
 func _ready() -> void:
@@ -33,7 +34,9 @@ func _ready() -> void:
 		if d is Dictionary:
 			auto = bool(d.get("auto", true))
 			level = clampi(int(d.get("level", level)), 0, 3)
-	get_viewport().size_changed.connect(apply)
+	get_viewport().size_changed.connect(func() -> void:
+		if get_window().size != _size:
+			apply())
 	apply()
 
 
@@ -65,7 +68,8 @@ func _store() -> void:
 func apply() -> void:
 	var q: Array = LEVELS[level]
 	var v := get_viewport()
-	var s := Vector2(get_window().size)
+	_size = get_window().size
+	var s := Vector2(_size)
 	v.scaling_3d_scale = clampf(sqrt(q[0] / maxf(1.0, s.x * s.y)), 0.3, 1.0)
 	v.msaa_3d = q[3]
 	v.mesh_lod_threshold = [5.0, 3.0, 2.0, 1.0][level]

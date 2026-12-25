@@ -69,6 +69,8 @@ var _rocket_cool := 0.0
 var _rockets: Array = []
 var _rocks: Array = []
 var _spawn_in := 12.0
+## Stations die zwaarder uitvallen dan de rest: minder, zwakkere en tragere golven.
+const EASIER := {"Guía": 0.65}
 var _wave_in := 0.0
 var _mercy := 0  # mislukte pogingen sinds de laatste tankbeurt: het eiland wordt dan wat milder
 var _combo := 0
@@ -512,11 +514,34 @@ func _look(delta: float) -> void:
 		_cam_idle += delta
 	cam_yaw = wrapf(cam_yaw - l.x, -PI, PI)
 	cam_pitch = clampf(cam_pitch - l.y, -1.3, 0.85)
+	if controls.touch and controls.fire and l.length() < 0.005:
+		_follow_foe(delta)
 	if driving and _cam_idle > (2.2 if not controls.fire else 9.0) and absf(camper.speed()) > 3.0 and fuelling < 0.0:
 		var back := camper.yaw if camper.speed() > -1.0 else camper.yaw + PI
 		cam_yaw = lerp_angle(cam_yaw, back, minf(1.0, delta * 2.4))
 		var fw := -camper.basis.z
 		cam_pitch = lerpf(cam_pitch, clampf(asin(clampf(fw.y, -1, 1)) * 0.7 - 0.13, -0.6, 0.5), minf(1.0, delta * 2.0))
+
+
+## Op een aanraakscherm: wie VUUR vasthoudt, blijft vanzelf het dichtste beest voor zich volgen.
+func _follow_foe(delta: float) -> void:
+	var best: Beast = null
+	var least := 1.1
+	for b in beasts:
+		if not b.alive():
+			continue
+		var to := b.center() - camera.position
+		var d := b.position.distance_to(focus())
+		var a := to.normalized().angle_to(-camera.basis.z) + d * 0.004
+		if d < 95.0 and a < least:
+			least = a
+			best = b
+	if best == null:
+		return
+	var to := (best.center() - camera.position).normalized()
+	_cam_idle = 0.0
+	cam_yaw = lerp_angle(cam_yaw, atan2(-to.x, -to.z), minf(1.0, delta * 5.0))
+	cam_pitch = lerpf(cam_pitch, clampf(asin(to.y), -1.3, 0.85), minf(1.0, delta * 5.0))
 
 
 func _camera(delta: float) -> void:
@@ -1658,6 +1683,7 @@ func _stations(delta: float) -> void:
 			station = s
 	controls.tank_label = ""
 	if fuelling >= 0.0:
+		controls.context = ""
 		_fuel_step(delta)
 		return
 	if station.is_empty():
@@ -1705,20 +1731,22 @@ func _fuel_step(delta: float) -> void:
 	hud.hint("")
 	_wave_in -= delta
 	var level := 1 + int(furthest / Island.ring_len * 7.0)
-	if _wave_in <= 0.0 and fuelling < 0.88 and _living() < 6 - _mercy / 2:
-		_wave_in = rng.randf_range(5.6, 8.0) - level * 0.15 + _mercy * 1.2
+	var easy: float = EASIER.get(station.get("name", ""), 1.0)
+	level = maxi(1, roundi(level * easy))
+	if _wave_in <= 0.0 and fuelling < 0.88 and _living() < roundi(6 * easy) - _mercy / 2:
+		_wave_in = rng.randf_range(5.6, 8.0) - level * 0.15 + _mercy * 1.2 + (1.0 - easy) * 4.0
 		var c := Vector3(station.x, station.y, station.z) if not station.is_empty() else camper.position
 		var roll := rng.randf()
 		var trolls := beasts.filter(func(b: Beast) -> bool: return b.alive() and b.kind == "trol").size()
-		if roll < 0.10 + level * 0.025 and level > 1 and trolls < (2 if _mercy == 0 else 1):
-			spawn("trol", _spot(c, 48, 62), "pomp")
+		if roll < 0.10 + level * 0.025 and level > 1 and trolls < (2 if _mercy == 0 and easy == 1.0 else 1):
+			spawn("trol", _spot(c, 48, 62), "pomp", Color.WHITE, 1.0, easy)
 		elif roll < 0.5:
 			for i in 1 + level / 3:
-				spawn("hagedis", _spot(c, 42, 58), "pomp")
+				spawn("hagedis", _spot(c, 42, 58), "pomp", Color.WHITE, 1.0, easy)
 		else:
 			var at := _spot(c, 44, 60)
 			for i in 2 + level / 3:
-				spawn("tibicena", at + Vector3(rng.randf_range(-4, 4), 0, rng.randf_range(-4, 4)), "pomp")
+				spawn("tibicena", at + Vector3(rng.randf_range(-4, 4), 0, rng.randf_range(-4, 4)), "pomp", Color.WHITE, 1.0, easy)
 	if fuelling >= 1.0:
 		if before < 1.0:
 			hud.goal("De tank is vol. Versla de laatste beesten")

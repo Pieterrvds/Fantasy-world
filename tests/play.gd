@@ -16,6 +16,7 @@ func _go() -> void:
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
 	game.set_process(false)
+	game.controls.touch = OS.has_environment("AANRAAK")
 	game.quality.auto = false
 	game.quality.level = int(OS.get_environment("BEELD")) if OS.has_environment("BEELD") else 2
 	game.quality.apply()
@@ -182,6 +183,7 @@ func _scene(s: String) -> void:
 			game.furthest = st.s
 			at(maxf(st.s, 0.0))
 			var d := Vector3(st.dir[0], 0, st.dir[1])
+			game.hud._banner_t = 0.0
 			game.camper.place(Vector3(st.x, st.y, st.z), d)
 			game.camper.fuel = 20.0
 			await run(0.5)

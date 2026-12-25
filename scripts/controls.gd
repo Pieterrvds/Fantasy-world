@@ -29,13 +29,39 @@ var _holds := {}
 var _had_mouse := false
 var _buttons := {}
 var _press_id := {}
+var _mobile := false
+var _last_touch := -9999
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	touch = OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
+	_mobile = mobile()
+	touch = _mobile
+
+
+## Gsm of tablet? Een iPad doet zich voor als een Mac; daarom telt of de vinger er het hoofdmiddel is.
+static func mobile() -> bool:
+	if OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile"):
+		return true
+	return OS.has_feature("web") and bool(JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches", true))
+
+
+## Aanraakscherm herkennen, ook in de menu's; een laptop met beide mag altijd terug naar de muis.
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		touch = true
+		_last_touch = Time.get_ticks_msec()
+	elif e is InputEventMouseButton and touch and not _mobile and e.device != InputEvent.DEVICE_ID_EMULATION and Time.get_ticks_msec() - _last_touch > 1500:
+		touch = false
+		release()
+
+
+## Naar een andere app gaan: het spel wacht.
+func _notification(what: int) -> void:
+	if touch and enabled and what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		pressed["pause"] = true
 
 
 func capture(on: bool) -> void:
@@ -80,6 +106,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		touch = true
 		_touch(e.index, e.position, e.pressed)
 	elif e is InputEventScreenDrag:
+		if e.index != _stick_id and e.index != _look_id and not _press_id.has(e.index):
+			_grab(e.index, e.position)  # de duim lag er al toen het spel verderging
 		if e.index == _stick_id:
 			_stick = ((e.position - _stick_from) / 78.0).limit_length(1.0)
 		elif e.index == _look_id:
@@ -99,11 +127,17 @@ func _touch(id: int, p: Vector2, down: bool) -> void:
 		var q: Array = _buttons[b]
 		if p.distance_to(q[0]) < q[1] * 1.15:
 			_press_id[id] = b
-			if b not in ["fire", "brake", "turbo"]:
+			if b == "zoom":
+				_holds["zoom"] = not _holds.get("zoom", false)
+			elif b not in ["fire", "brake", "turbo"]:
 				pressed[b] = true
 			if b == "fire":
 				_look_id = id
 			return
+	_grab(id, p)
+
+
+func _grab(id: int, p: Vector2) -> void:
 	if p.x < size.x * 0.42 and p.y > size.y * 0.25:
 		if _stick_id < 0:
 			_stick_id = id
@@ -121,6 +155,8 @@ func read() -> void:
 	move = k if k != Vector2.ZERO else Vector2(_stick.x, -_stick.y)
 	if not enabled:
 		move = Vector2.ZERO
+	if touch and enabled and size.y > size.x:
+		pressed["pause"] = true  # rechtop: de pagina vraagt om te draaien
 	if _had_mouse and enabled and not touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		_had_mouse = false
 		pressed["pause"] = true
@@ -162,14 +198,15 @@ func _draw() -> void:
 		_button("jump", Vector2(s.x - 262, s.y - 82), 42, "SPRING")
 	if show_rocket:
 		_button("rocket", Vector2(s.x - 252, s.y - 190), 40, "RAKET")
-	_button("swap", Vector2(s.x - 60, s.y - 240), 34, "WISSEL")
+	_button("swap", Vector2(s.x - 56, s.y - 240), 36, "WISSEL")
+	_button("zoom", Vector2(s.x - 345, s.y - 178), 36, "ZOOM", Color(0.95, 0.55, 0.2) if zoom else Color(0.95, 0.9, 0.8))
 	if context != "":
 		_button("act", Vector2(s.x - 158, s.y - 270), 44, context)
 	if tank_label != "":
-		_button("tank", Vector2(s.x * 0.5, s.y - 150), 56, tank_label, Color(0.3, 0.75, 0.6))
-	_button("pause", Vector2(s.x - 40, 40), 24, "II")
-	_button("map", Vector2(s.x - 100, 40), 28, "KAART")
-	_button("log", Vector2(s.x - 166, 40), 28, "BOEK")
+		_button("tank", Vector2(s.x * 0.5, s.y * 0.26), 58, tank_label, Color(0.3, 0.75, 0.6))
+	_button("pause", Vector2(s.x - 46, 44), 32, "II")
+	_button("map", Vector2(s.x - 124, 44), 34, "KAART")
+	_button("log", Vector2(s.x - 204, 44), 34, "BOEK")
 
 
 func _button(key: String, p: Vector2, r: float, text: String, c := Color(0.95, 0.9, 0.8)) -> void:

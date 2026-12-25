@@ -39,6 +39,7 @@ jobs:
         run: godot --headless --import
       - name: Het hele spel doorspelen
         run: |
+          timeout 200 godot --headless --path . -s tests/touch.gd
           pids=()
           for deel in "0 4100" "4000 8100" "8000 14600" "14500 0"; do
             set -- $deel

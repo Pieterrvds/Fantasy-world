@@ -130,10 +130,15 @@ func fade_to(a: float) -> void:
 # --- elk beeldje
 
 func refresh(delta: float) -> void:
+	var win := get_window()
+	var big := fit(Vector2(win.size), maxf(1.0, DisplayServer.screen_get_scale()))
+	if absf(win.content_scale_factor - big) > 0.01:
+		win.content_scale_factor = big
 	_goal_t += delta
 	_toast_t -= delta
 	_banner_t -= delta
-	_fact_t -= delta
+	if not (_small() and _banner_t > 0.0):  # op een gsm eerst de titel, dan het weetje
+		_fact_t -= delta
 	_say_t -= delta
 	_pain = maxf(0.0, _pain - delta * 1.3)
 	_mark = maxf(0.0, _mark - delta * 6.0)
@@ -142,7 +147,9 @@ func refresh(delta: float) -> void:
 		p[2] -= delta
 		if p[2] <= 0.0:
 			_pops.erase(p)
-	if game.phase != Game.TITLE:
+	if game._warm_left > 0:  # voorladen blijft verborgen, ook op een traag toestel
+		_black.color.a = 1.0
+	elif game.phase != Game.TITLE:
 		_black.color.a = move_toward(_black.color.a, _black_to, delta * 1.6)
 	var playing := game.phase == Game.PLAY
 	var m: TextureRect = $Kaartje
@@ -173,6 +180,19 @@ func _bar(p: Vector2, w: float, h: float, f: float, c: Color, back := 0.45) -> v
 	draw_rect(Rect2(p, Vector2(w * clampf(f, 0.0, 1.0), h)), c)
 
 
+func _small() -> bool:
+	return controls.touch and size.y < 640.0
+
+
+## Op een klein scherm wordt alles tijdens het rijden groter, zodat knoppen en tekst goed te raken en te lezen zijn.
+func fit(window: Vector2, density: float) -> float:
+	if not controls.touch or window.x <= window.y or window.y / density > 560.0:
+		return 1.0
+	# De garage en de kaart hebben het hele scherm nodig.
+	var most: float = {"garage": 1.04, "map": 1.12, "title": 1.35, "log": 1.25}.get(menu, 1.25 if menu != "" else 1.3)
+	return clampf(maxf(1280.0, 720.0 * window.x / window.y) / 1110.0, 1.0, most)
+
+
 func _draw() -> void:
 	var s := size
 	if _pain > 0.01:
@@ -187,9 +207,9 @@ func _draw() -> void:
 	_draw_meters(s)
 	_draw_foes(s)
 	_draw_cross(s * 0.5)
-	_str(BOLD, Vector2(s.x - 26, 118 if controls.touch else 50), "%d" % int(round(_shown_points)), 38, IVORY, 2)
-	_str(BOLD, Vector2(s.x - 26, 138 if controls.touch else 70), "PUNTEN", 15, Color(AMBER, 0.95), 2)
-	var y := (166.0 if controls.touch else 100.0)
+	_str(BOLD, Vector2(s.x - 26, 124 if controls.touch else 50), "%d" % int(round(_shown_points)), 38, IVORY, 2)
+	_str(BOLD, Vector2(s.x - 26, 144 if controls.touch else 70), "PUNTEN", 15, Color(AMBER, 0.95), 2)
+	var y := (172.0 if controls.touch else 100.0)
 	for p: Array in _pops:
 		var a := clampf(p[2] * 1.4, 0.0, 1.0)
 		var t: String = p[0] if p[1] == 0 else "%s   +%d" % [p[0], p[1]]
@@ -206,7 +226,7 @@ func _draw() -> void:
 		_bar(Vector2(s.x * 0.5 - w * 0.5, 46), w, 7, boss.hp / boss.max_hp, RED, 0.6)
 	if _banner_t > 0.0 and _banner.size() == 3:
 		_draw_banner(s)
-	if _fact_t > 0.0 and _fact.size() == 2:
+	if _fact_t > 0.0 and _fact.size() == 2 and not (_small() and _banner_t > 0.0):
 		_draw_fact(s)
 	if game.fuelling >= 0.0:
 		var w := 320.0
@@ -302,6 +322,9 @@ func _draw_meters(s: Vector2) -> void:
 		var w := 250.0
 		var x := s.x * 0.5 - w * 0.5
 		var y := s.y - 46.0
+		if controls.touch:  # tussen de stuurknop en de knoppen rechts
+			w = 190.0
+			x = 300.0
 		_str(BOLD, Vector2(x - 22, y + 24), "%d" % int(absf(c.speed()) * 3.6), 46, IVORY, 2)
 		_str(BOLD, Vector2(x - 22, y + 38), "KM/U", 13, Color(IVORY, 0.7), 2)
 		_label_bar("CAMPER", Vector2(x, y - 2), w, c.hp / c.max_hp, IVORY if c.hp > c.max_hp * 0.3 else RED)
@@ -387,7 +410,7 @@ func _draw_fact(s: Vector2) -> void:
 	if a <= 0.0:
 		return
 	var w := 330.0
-	var p := Vector2(24, 238)
+	var p := Vector2(24, 238) if not _small() else Vector2(214, 74)
 	var h := TEXT.get_multiline_string_size(_fact[1], HORIZONTAL_ALIGNMENT_LEFT, w - 34, 20).y
 	draw_rect(Rect2(p, Vector2(w, h + 62)), Color(INK, 0.66 * a))
 	draw_rect(Rect2(p, Vector2(3, h + 62)), Color(SEA, a))
@@ -567,7 +590,7 @@ func _draw_intro(s: Vector2) -> void:
 	if l[0] != "":
 		_str(BOLD, Vector2(s.x * 0.5, s.y - 78), String(l[0]).to_upper(), 18, Color(AMBER, a), 1)
 	_str(TEXT, Vector2(s.x * 0.5, s.y - 46), l[1], 26, Color(IVORY, a), 1)
-	_str(TEXT, Vector2(s.x - 26, 46), "Tik of druk op E om door te gaan", 17, Color(IVORY, 0.5), 2)
+	_str(TEXT, Vector2(s.x - 26, 46), "Tik om door te gaan" if controls.touch else "Tik of druk op E om door te gaan", 17, Color(IVORY, 0.5), 2)
 
 
 func open(what: String) -> void:

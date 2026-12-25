@@ -77,7 +77,7 @@ func _ready() -> void:
 
 
 static func low_end() -> bool:
-	return OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile")
+	return Controls.mobile()
 
 
 func night() -> float:
