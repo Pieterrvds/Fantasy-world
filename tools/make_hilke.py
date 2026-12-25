@@ -1,17 +1,7 @@
-"""Maakt Hilke uit de vrije (CC0) MakeHuman-bestanden: lichaam, huid, ogen, haar, kleren en schoenen.
-Nodig: bpy, numpy, pillow, een kopie van github.com/makehumancommunity/mpfb2 en de map `data` van MakeHuman 1.1.1
-(Ubuntu-pakket makehuman-data).
-Uitvoeren: python3 tools/make_hilke.py <map van mpfb2> <map data van MakeHuman> <werkmap voor texturen>"""
-import sys, gzip, json, math, random, os
-import numpy as np
-import bpy
-from mathutils import Vector
-from mathutils.bvhtree import BVHTree
-from PIL import Image, ImageDraw, ImageFilter
+"""Maakt Hilke: lang bruin haar met pony, bril, okergeel shirt met de Roque Nublo, jeans en sneakers.
+Uitvoeren: python3 tools/make_hilke.py <map van mpfb2> <map data van MakeHuman> <werkmap voor texturen> (zie people_kit.py)"""
+import people_kit
 
-D = sys.argv[1] + "/src/mpfb/data/"; M = sys.argv[2] + "/"; T = sys.argv[3] + "/"
-os.makedirs(T, exist_ok=True)
-HEIGHT = 1.68
 C = "expression/units/caucasian/"
 A = "macrodetails/"
 TARGETS = [(A + "caucasian-female-young", 1), (A + "universal-female-young-averagemuscle-averageweight", 1),
@@ -22,137 +12,8 @@ TARGETS = [(A + "caucasian-female-young", 1), (A + "universal-female-young-avera
            ("head/head-oval", .5), ("eyes/l-eye-scale-incr", .30), ("eyes/r-eye-scale-incr", .30),
            ("nose/nose-scale-horiz-decr", .25), ("mouth/mouth-scale-horiz-incr", .12),
            (C + "mouth-corner-puller", .30), (C + "mouth-elevation", .10)]
-
-# --- basismodel met texturecoordinaten
-V, VT, F, FT = [], [], [], []
-JV = {}; g = None
-for l in open(D + "3dobjs/base.obj"):
-    if l.startswith("v "): V.append([float(x) for x in l.split()[1:4]])
-    elif l.startswith("vt "): VT.append([float(x) for x in l.split()[1:3]])
-    elif l.startswith("g "): g = l[2:].strip()
-    elif l.startswith("f "):
-        p = [q.split("/") for q in l.split()[1:]]
-        if "joint" in g: JV.setdefault(g, set()).update(int(q[0]) - 1 for q in p)
-        elif g == "body": F.append([int(q[0]) - 1 for q in p]); FT.append([int(q[1]) - 1 for q in p])
-V = np.array(V); VT = np.array(VT)
-for t, w in TARGETS:
-    f = D + "targets/" + t + ".target.gz"
-    if not os.path.exists(f): print("ontbreekt:", t); continue
-    for l in gzip.open(f, "rt"):
-        if l[0] in "#\n": continue
-        p = l.split(); V[int(p[0])] += w * np.array([float(x) for x in p[1:4]])
-V[:, 1] -= V[:13380, 1].min(); V *= HEIGHT / V[:13380, 1].max() * 10
-
-
-def bl(p):
-    p = np.asarray(p, float) * .1
-    return np.stack([p[..., 0], -p[..., 2], p[..., 1]], -1)
-
-
-P = bl(V)
-RIG = json.load(open(D + "rigs/standard/rig.game_engine.json")); RIG = RIG.get("bones", RIG)
-W = [dict() for _ in V]
-for b, l in json.load(open(D + "rigs/standard/weights.game_engine.json"))["weights"].items():
-    for i, w in l:
-        if b in RIG: W[i][b] = w
-joint = {n: P[sorted(s)].mean(0) for n, s in JV.items()}
-
-# --- skelet, met dezelfde namen als Pieter
-bpy.ops.wm.read_factory_settings(use_empty=True)
-arm = bpy.data.armatures.new("Skelet"); rig = bpy.data.objects.new("Hilke", arm); bpy.context.collection.objects.link(rig)
-bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode="EDIT")
-
-
-def pt(e):
-    s = e["strategy"]
-    if s == "CUBE": return joint[e["cube_name"]]
-    if s == "MEAN": return P[e["vertex_indices"]].mean(0)
-    if s == "VERTEX": return P[e["vertex_index"]]
-    return np.array(e["default_position"])
-
-
-for n, b in RIG.items():
-    e = arm.edit_bones.new(n); e.head = pt(b["head"]); e.tail = pt(b["tail"])
-    if (e.tail - e.head).length < .005: e.tail = e.head + Vector((0, 0, .03))
-    e.roll = b["roll"]
-for n, b in RIG.items():
-    if b["parent"]: arm.edit_bones[n].parent = arm.edit_bones[b["parent"]]
-bpy.ops.object.mode_set(mode="OBJECT")
-H = {n: np.array(arm.bones[n].head_local) for n in RIG}
-eyeL, eyeR = P[14598:14670].mean(0), P[14670:14742].mean(0); eyez = eyeL[2]; neck = H["neck_01"][2]
-
-
-# --- hulpjes
-def material(name, tex, rough, alpha=False, normal=None):
-    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; s = nt.nodes["Principled BSDF"]
-    s.inputs["Roughness"].default_value = rough
-    if tex:
-        i = nt.nodes.new("ShaderNodeTexImage"); i.image = bpy.data.images.load(T + tex); nt.links.new(i.outputs[0], s.inputs["Base Color"])
-        if alpha: nt.links.new(i.outputs[1], s.inputs["Alpha"])
-    if normal:
-        i = nt.nodes.new("ShaderNodeTexImage"); i.image = bpy.data.images.load(T + normal); i.image.colorspace_settings.name = "Non-Color"
-        k = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(i.outputs[0], k.inputs["Color"]); nt.links.new(k.outputs[0], s.inputs["Normal"])
-    return m
-
-
-def add(name, verts, faces, uv, uvf, weights, mat, cols=None, subd=0):
-    me = bpy.data.meshes.new(name); me.from_pydata([tuple(p) for p in verts], [], [tuple(f) for f in faces]); me.update()
-    o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o)
-    u = me.uv_layers.new(name="UV"); u.data.foreach_set("uv", np.array([uv[i] for f in uvf for i in f], float).ravel())
-    c = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
-    col = np.ones((len(verts), 4))
-    if cols is not None: col[:, :3] = cols
-    c.data.foreach_set("color", col.ravel()); me.color_attributes.active_color = c; me.color_attributes.render_color_index = 0
-    gs = {}
-    for i, w in enumerate(weights):
-        for b, x in w.items():
-            if x < .002: continue
-            if b not in gs: gs[b] = o.vertex_groups.new(name=b)
-            gs[b].add([i], x, "REPLACE")
-    me.materials.append(mat); me.shade_smooth(); o.parent = rig
-    if subd: o.modifiers.new("s", "SUBSURF").levels = subd
-    o.modifiers.new("rig", "ARMATURE").object = rig
-    return o
-
-
-def soft(o, amount):
-    """Laat haar het licht vangen als een bol in plaats van per lokje."""
-    me = o.data; c = np.array([0, eyeL[1] + .085, 0.]); vs = np.array([v.co for v in me.vertices]); n = np.array([v.normal for v in me.vertices])
-    b = vs - c; b[:, 2] = np.clip(vs[:, 2] - eyez - .01, 0, None); b /= np.linalg.norm(b, axis=1)[:, None]
-    n = np.where((n * b).sum(1)[:, None] < 0, -n, n); q = n * (1 - amount) + b * amount; me.normals_split_custom_set_from_vertices((q / np.linalg.norm(q, axis=1)[:, None]).tolist())
-
-
-def fitted(path):
-    """Leest een kledingstuk van MakeHuman en past het op dit lichaam."""
-    z = np.load(M + path + ".npz", allow_pickle=False); sc = {}; rows = []; gone = set(); part = None
-    for l in open(M + path + ".mhclo"):
-        p = l.split()
-        if not p or p[0][0] == "#": continue
-        if p[0] in ("x_scale", "y_scale", "z_scale"):
-            k = "xyz".index(p[0][0]); sc[k] = abs(V[int(p[1])][k] - V[int(p[2])][k]) / float(p[3])
-        elif p[0] == "verts": part = "v"
-        elif p[0] == "delete_verts": part = "d"
-        elif part == "v" and p[0].isdigit(): rows.append([float(x) for x in p] if len(p) > 1 else [int(p[0])] * 3 + [1, 0, 0, 0, 0, 0])
-        elif part == "d":
-            q = " ".join(p).split(); i = 0
-            while i < len(q):
-                if i + 2 < len(q) and q[i + 1] == "-": gone.update(range(int(q[i]), int(q[i + 2]) + 1)); i += 3
-                else: gone.add(int(q[i])); i += 1
-    r = np.array(rows); ix = r[:, :3].astype(int); w = r[:, 3:6]
-    v = (V[ix] * w[:, :, None]).sum(1) + r[:, 6:9] * np.array([sc.get(k, 1.) for k in range(3)])
-    we = []
-    for a, b in zip(ix, np.clip(w, 0, None)):
-        d = {}
-        for i, x in zip(a, b):
-            for n, y in W[i].items(): d[n] = d.get(n, 0) + x * y
-        s = sum(d.values()) or 1; we.append({n: x / s for n, x in d.items()} if d else {"head": 1.})
-    return bl(v), z["fvert"].tolist(), z["texco"], z["fuvs"].tolist(), we, gone
-
-
-def lum(a): return a[..., 0] * .3 + a[..., 1] * .59 + a[..., 2] * .11
-def load(p, size, mode="RGB"): return np.asarray(Image.open(M + p).convert(mode).resize((size, size), Image.LANCZOS), float) / 255
-def save(a, name): Image.fromarray((np.clip(a, 0, 1) * 255).astype("uint8")).save(T + name, quality=90)
-
+people_kit.start("Hilke", TARGETS, 1.68)
+from people_kit import *
 
 # --- kleren: okergeel shirt met een eigen print, donkere jeans
 cl = "clothes/female_casualsuit01/female_casualsuit01"
@@ -199,17 +60,8 @@ a = np.asarray(im, float) / 255; blue = np.clip((a[..., 2] - a[..., 0]) * 4, 0, 
 save((np.clip(k * 1.9 + .28, 0, .92) * np.array([1, .95, .87])) * blue + (k ** .8 * np.array([.85, .55, .36])) * (1 - blue), "schoen.jpg")
 v, fa, uv, uf, we, g2 = fitted(sh); k = [i for i, f in enumerate(fa) if v[f][:, 2].mean() < ank + .035]; fa = [fa[i] for i in k]; uf = [uf[i] for i in k]; add("Schoenen", v, fa, uv, uf, we, material("schoen", "schoen.jpg", .7)); gone |= g2
 
-# --- huid; het stuk van de kruin krijgt de kleur van het haar zodat er nooit een kale plek is
+# --- huid
 HAIR = np.array([.265, .165, .105])
-keep = [i for i, f in enumerate(F) if not all(j in gone for j in f)]
-ids = sorted({j for i in keep for j in F[i]}); mp = {a: b for b, a in enumerate(ids)}
-S = 1024
-im = Image.open(M + "skins/textures/young_lightskinned_female_diffuse2.png").convert("RGB").resize((S, S), Image.LANCZOS)
-mask = Image.new("L", (S, S), 0); d = ImageDraw.Draw(mask)
-for i in keep: d.polygon([(VT[j][0] * S, (1 - VT[j][1]) * S) for j in FT[i]], fill=255)
-mask = np.asarray(mask.filter(ImageFilter.MaxFilter(9)), float)[..., None] / 255
-a = np.asarray(im, float) / 255; mean = (a * mask).sum((0, 1)) / mask.sum(); k = lum(a)[..., None]
-a = np.clip(a * [.86, .76, .68], 0, 1); save(a * mask + mean * (1 - mask), "huid.jpg")
 
 
 def hairline(p):
@@ -222,17 +74,8 @@ def hairline(p):
     return min(1, max(0, (p[2] - line) / .012 + .5))
 
 
-hc = np.array([hairline(P[i]) for i in ids]); lin = lambda c: np.asarray(c, float) ** 2.2
-cols = 1 - hc[:, None] * (1 - lin(HAIR * .8) / lin(mean))
-add("Huid", P[ids], [[mp[j] for j in F[i]] for i in keep], VT, [FT[i] for i in keep], [W[i] for i in ids], material("huid", "huid.jpg", .52), np.clip(cols, 0, 1))
-
-# --- ogen, wimpers en wenkbrauwen
-im = Image.open(M + "eyes/materials/brown_eye.png").convert("RGB").resize((256, 256), Image.LANCZOS); a = np.asarray(im, float) / 255
-iris = np.clip((a[..., 0] - a[..., 2] - .12) * 5, 0, 1)[..., None]; a = a * (1 - iris) + (a * np.array([.72, 1.7, 1.5]) + np.array([.05, .035, .02])) * iris; save(a, "oog.jpg")
-v, fa, uv, uf, we, _ = fitted("eyes/high-poly/high-poly"); k = [i for i, f in enumerate(uf) if not (uv[f][:, 0].mean() > .86 and uv[f][:, 1].mean() < .14)]; fa = [fa[i] for i in k]; uf = [uf[i] for i in k]; add("Oog", v, fa, uv, uf, [{"head": 1.}] * len(v), material("oog", "oog.jpg", .22))
-for n, p, c in (("Wimpers", "eyelashes/eyelashes02/eyelashes02", (.05, .035, .03)), ("Wenkbrauwen", "eyebrows/eyebrow010/eyebrow010", (.20, .12, .075))):
-    a = np.asarray(Image.open(M + p + ".png").convert("RGBA").resize((256, 256), Image.LANCZOS), float) / 255; a[..., :3] = c; a[..., 3] = np.clip(a[..., 3] * 1.3, 0, 1); save(a, n.lower() + ".png")
-    v, fa, uv, uf, we, _ = fitted(p); add(n, v, fa, uv, uf, [{"head": 1.}] * len(v), material("wimper", n.lower() + ".png", .8, True))
+skin("young_lightskinned_female_diffuse2.png", [.86, .76, .68], gone, hairline, HAIR)
+eyes("eyelashes02", "eyebrow010", (.20, .12, .075))
 
 # --- haar: lang en golvend, plus een pony van losse lokken
 a = load("hair/long01/long01_diffuse.png", Z, "RGBA"); al = a[..., 3:]; k = lum(a)[..., None]
@@ -339,36 +182,5 @@ for e in (eyeL, eyeR):
 tube([np.array([eyeL[0] - .0235, fy, eyez + .002]), np.array([0, fy - .004, eyez + .006]), np.array([eyeR[0] + .0235, fy, eyez + .002])], .0014, False)
 add("Bril", gv, gf, [(0, 0)] * len(gv), gf, [{"head": 1.}] * len(gv), material("bril", None, .25), np.ones((len(gv), 3)) * [.016, .012, .012])
 
-# --- horloge om de linkerpols
-wr = H["hand_l"] + (H["lowerarm_l"] - H["hand_l"]) * .10; ax = H["hand_l"] - H["lowerarm_l"]; ax /= np.linalg.norm(ax)
-e1 = np.cross(ax, [0, 1., 0]); e1 /= np.linalg.norm(e1); e1 *= np.sign(e1[2]); e2 = np.cross(ax, e1)
-hv, hf, hcol = [], [], []
-arm_i = [i for i in range(13380) if abs((P[i] - wr) @ ax) < .012 and np.linalg.norm(P[i] - wr) < .06]; q = P[arm_i] - wr; an = np.arctan2(q @ e2, q @ e1); ra = np.hypot(q @ e1, q @ e2)
-K = 28
-for k in range(K):
-    t = 2 * math.pi * k / K; dd = np.abs((an - t + math.pi) % (2 * math.pi) - math.pi); r_ = ra[dd < .5].max() + .0015; o_ = e1 * math.cos(t) + e2 * math.sin(t)
-    for u, h in ((-.0075, 0), (-.007, .002), (.007, .002), (.0075, 0)): hv.append(wr + o_ * (r_ + h) + ax * u); hcol.append((.10, .035, .015))
-for k in range(K):
-    for u in range(3): a_, b_ = k * 4 + u, (k + 1) % K * 4 + u; hf.append((a_, a_ + 1, b_ + 1, b_))
-r0 = ra[np.abs(an) < .5].max() + .003
-for rr, h, c in ((.0145, 0, (.5, .38, .2)), (.0145, .0045, (.6, .46, .25)), (.0118, .0052, (.6, .46, .25)), (.0115, .0045, (.75, .72, .65)), (.0001, .0045, (.75, .72, .65))):
-    for k in range(20): t = 2 * math.pi * k / 20; hv.append(wr + e1 * (r0 + h) + (e2 * math.cos(t) + ax * math.sin(t)) * rr); hcol.append(c)
-for j in range(4):
-    for k in range(20): a_ = K * 4 + j * 20; hf.append((a_ + k, a_ + (k + 1) % 20, a_ + 20 + (k + 1) % 20, a_ + 20 + k))
-add("Horloge", hv, hf, [(0, 0)] * len(hv), hf, [{"lowerarm_l": .5, "hand_l": .5}] * len(hv), material("horloge", None, .35), np.array(hcol))
-
-# --- samenvoegen en bewaren
-bpy.context.evaluated_depsgraph_get()
-obs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
-for o in obs:
-    for m in list(o.modifiers):
-        if m.type != "ARMATURE":
-            bpy.context.view_layer.objects.active = o
-            with bpy.context.temp_override(object=o, active_object=o): bpy.ops.object.modifier_apply(modifier=m.name)
-bpy.ops.object.select_all(action="DESELECT")
-bang = bpy.data.objects["Pony"]; obs.remove(bang)  # apart, want losse lokken mogen geen schaduw op elkaar werpen
-for o in obs: o.select_set(True)
-bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.join(); obs[0].name = "HilkeLichaam"; obs[0].data.shade_smooth()
-print("Hilke driehoeken", sum(len(p.vertices) - 2 for p in obs[0].data.polygons), "hoogte", P[:13380, 2].max())
-bpy.ops.export_scene.gltf(filepath="models/hilke.glb", export_format="GLB", export_yup=True, export_animations=False, export_vertex_color="ACTIVE",
-                          export_all_vertex_colors=False, export_skins=True, export_image_format="AUTO", export_tangents=False)
+watch((.10, .035, .015))
+finish(apart=["Pony"])

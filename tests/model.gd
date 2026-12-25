@@ -46,7 +46,7 @@ func _go() -> void:
 				var h := Human.new().setup(a[1]); w.add_child(h); h.position = Vector3(x, 0, 0); h.rotation_degrees.y = q[2]; h.speed = q[0]; h.aim = q[1]; h.pose = q[3]; x += 0.9; h.gun.hide()
 				for i in 25: h.animate(0.033)
 		cam.position = Vector3(0, 1.56, 2.15) if head else Vector3(0, 0.95, 6.2)
-		if head: cam.position.y += 0.02; cam.rotation_degrees.x = -1.0
+		if head: cam.position.y += 0.02 if a[1] == "hilke" else 0.17; cam.rotation_degrees.x = -1.0
 	elif a[1] == "gezicht":
 		var x := -0.3
 		for q: String in ["pieter", "hilke"]:

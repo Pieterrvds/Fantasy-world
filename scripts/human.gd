@@ -45,7 +45,7 @@ func setup(who: String) -> Human:
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.mesh.surface_get_material(s) as StandardMaterial3D
 			mat.cull_mode = BaseMaterial3D.CULL_DISABLED if mat.resource_name in ["haar", "pony", "wimper", "horloge"] else BaseMaterial3D.CULL_BACK
-			if mat.albedo_texture and mat.resource_name in ["haar", "pony", "wimper"]:
+			if mat.albedo_texture and mat.resource_name in ["haar", "pony", "pluk", "wimper"]:
 				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS if mat.resource_name != "wimper" else BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.vertex_color_use_as_albedo = true
 			mat.albedo_color = Color.WHITE

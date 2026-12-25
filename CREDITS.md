@@ -7,7 +7,7 @@
 | Satellietkleuren | bevat aangepaste Copernicus Sentinel-gegevens | Copernicus open licentie |
 | Begroeiing | ESA WorldCover, © ESA WorldCover project, bevat aangepaste Copernicus Sentinel-gegevens | CC BY 4.0 |
 | Oppervlaktetexturen | ambientCG | CC0 |
-| Basismodel van de mensen; huid, haar, ogen, kleren en schoenen van Hilke (bewerkt) | MakeHuman | CC0 |
+| Basismodel van de mensen; huid, haar, ogen, kleren en schoenen (bewerkt) | MakeHuman | CC0 |
 | Lettertypes | Marcellus, Barlow Condensed (licenties in `fonts/`) | SIL OFL 1.1 |
 | Spelmotor | Godot Engine | MIT |
 
