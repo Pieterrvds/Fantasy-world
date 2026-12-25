@@ -5,12 +5,17 @@ extends Node3D
 static var _quad: QuadMesh
 static var _puff := {}
 static var _glow: StandardMaterial3D
+static var _hard: StandardMaterial3D
 
 var _pool := {}
 var _tracers: Array = []
 var _next := 0
 var _flashes: Array[OmniLight3D] = []
 var _flash_i := 0
+var _skid := MultiMesh.new()
+var _skid_i := 0
+
+const SKIDS := 260
 
 
 static func ramp(c: Array) -> Gradient:
@@ -46,6 +51,20 @@ static func puff(add: bool) -> StandardMaterial3D:
 	return _puff[add]
 
 
+static func _solid() -> StandardMaterial3D:
+	if _hard == null:
+		_hard = StandardMaterial3D.new()
+		_hard.vertex_color_use_as_albedo = true
+		_hard.roughness = 0.8
+	return _hard
+
+
+static func _chunk(s: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = s
+	return b
+
+
 static func glow() -> StandardMaterial3D:
 	if _glow == null:
 		_glow = puff(true).duplicate()
@@ -69,6 +88,25 @@ func _ready() -> void:
 		n.hide()
 		add_child(n)
 		_tracers.append([n, Vector3.ZERO, Vector3.ZERO, 0.0, 0.0])
+	# Remsporen: een vaste voorraad donkere strookjes op het wegdek.
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_color = Color(0.015, 0.014, 0.014, 0.42)
+	sm.render_priority = -1
+	var pl := PlaneMesh.new()
+	pl.size = Vector2(1, 1)
+	pl.material = sm
+	_skid.transform_format = MultiMesh.TRANSFORM_3D
+	_skid.mesh = pl
+	_skid.instance_count = SKIDS
+	for i in SKIDS:
+		_skid.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -200, 0)))
+	var sn := MultiMeshInstance3D.new()
+	sn.multimesh = _skid
+	sn.custom_aabb = AABB(Vector3(-4000, -100, -4000), Vector3(8000, 900, 8000))
+	sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sn)
 	for i in 3:
 		var l := OmniLight3D.new()
 		l.light_energy = 0.0
@@ -94,6 +132,16 @@ func _process(delta: float) -> void:
 	for l in _flashes:
 		l.light_energy = move_toward(l.light_energy, 0.0, delta * (l.light_energy * 9.0 + 3.0))
 		l.visible = l.light_energy > 0.05
+
+
+func skid(from: Vector3, to: Vector3, up: Vector3, wide := 0.2) -> void:
+	var d := to - from
+	if d.length() < 0.02:
+		return
+	var z := d.normalized()
+	var x := up.cross(z).normalized()
+	_skid.set_instance_transform(_skid_i, Transform3D(Basis(x * wide, z.cross(x), z * (d.length() + 0.05)), (from + to) * 0.5 + up * 0.045))
+	_skid_i = (_skid_i + 1) % SKIDS
 
 
 func tracer(from: Vector3, to: Vector3) -> void:
@@ -131,7 +179,7 @@ func _get_source(kind: String, count: int) -> CPUParticles3D:
 
 
 func burst(kind: String, at: Vector3, dir := Vector3.UP, size := 1.0) -> void:
-	var p := _get_source(kind, 6 if kind in ["spark", "blood", "dust"] else 3)
+	var p := _get_source(kind, 6 if kind in ["spark", "blood", "dust", "shell", "muzzle", "chips"] else 3)
 	p.position = at
 	p.direction = dir
 	p.scale = Vector3.ONE * size
@@ -145,6 +193,8 @@ func _make(kind: String) -> CPUParticles3D:
 	p.explosiveness = 1.0
 	p.particle_flag_rotate_y = false
 	p.angle_max = 360.0
+	if kind in ["shell", "chips", "planks", "leaves"]:
+		p.particle_flag_rotate_y = false
 	match kind:
 		"spark":
 			_set_p(p, 12, 0.35, 45, 3, 9, Vector3(0, -12, 0), 0.05, 0.16, [Color(3, 2, 0.9, 1), Color(2, 0.7, 0.1, 0)], glow())
@@ -160,6 +210,24 @@ func _make(kind: String) -> CPUParticles3D:
 			_set_p(p, 14, 2.4, 180, 1.5, 5, Vector3(0, 1.6, 0), 2, 4.6, [Color(0.14, 0.12, 0.11, 0.75), Color(0.2, 0.18, 0.17, 0)], puff(false))
 		"splash":
 			_set_p(p, 24, 1.1, 40, 3, 9, Vector3(0, -9, 0), 0.4, 1.3, [Color(0.85, 0.93, 1, 0.7), Color(0.85, 0.93, 1, 0)], puff(false))
+		"muzzle":
+			_set_p(p, 3, 0.06, 6, 1.5, 6, Vector3.ZERO, 0.35, 0.8, [Color(3.6, 2.6, 1.2, 1), Color(2.4, 1.0, 0.2, 0)], glow())
+		"shell":
+			_set_p(p, 1, 0.8, 22, 2.4, 3.6, Vector3(0, -11, 0), 1, 1, [Color(0.75, 0.52, 0.2), Color(0.75, 0.52, 0.2)], _solid())
+			p.mesh = _chunk(Vector3(0.022, 0.022, 0.07))
+		"chips":
+			_set_p(p, 7, 0.55, 40, 2, 6, Vector3(0, -13, 0), 0.5, 1.4, [Color(0.38, 0.32, 0.26), Color(0.30, 0.25, 0.2)], _solid())
+			p.mesh = _chunk(Vector3(0.05, 0.04, 0.05))
+		"planks":
+			_set_p(p, 14, 1.5, 70, 3, 8, Vector3(0, -13, 0), 0.6, 1.3, [Color(0.46, 0.31, 0.18), Color(0.34, 0.23, 0.13)], _solid())
+			p.mesh = _chunk(Vector3(0.12, 0.04, 0.6))
+		"pulp":
+			_set_p(p, 20, 0.9, 75, 2, 6, Vector3(0, -12, 0), 0.10, 0.34, [Color(0.95, 0.16, 0.12, 1), Color(0.7, 0.06, 0.06, 0)], puff(false))
+		"leaves":
+			_set_p(p, 16, 1.3, 65, 2, 6, Vector3(0, -5, 0), 0.6, 1.6, [Color(0.28, 0.38, 0.14), Color(0.20, 0.25, 0.10)], _solid())
+			p.mesh = _chunk(Vector3(0.11, 0.012, 0.05))
+			p.damping_min = 1.5
+			p.damping_max = 3.5
 		"stone":
 			_set_p(p, 18, 1.2, 70, 3, 10, Vector3(0, -14, 0), 0.2, 0.7, [Color(0.25, 0.21, 0.18, 1), Color(0.25, 0.21, 0.18, 0)], puff(false))
 	return p
@@ -196,6 +264,10 @@ func stream(kind: String) -> CPUParticles3D:
 	match kind:
 		"wheel":
 			_set_p(p, 26, 1.5, 35, 0.5, 2.0, Vector3(0, 0.6, 0), 0.6, 1.7, [Color(0.58, 0.45, 0.32, 0.0), Color(0.58, 0.45, 0.32, 0.30), Color(0.58, 0.45, 0.32, 0)], puff(false))
+		"turbo":
+			_set_p(p, 22, 0.22, 7, 4, 8, Vector3.ZERO, 0.16, 0.5, [Color(1.2, 2.2, 3.6, 0.9), Color(2.4, 0.9, 0.2, 0.7), Color(1.4, 0.2, 0.03, 0)], glow())
+		"smoke_tyre":
+			_set_p(p, 30, 1.1, 40, 0.4, 1.6, Vector3(0, 1.0, 0), 0.6, 2.0, [Color(0.75, 0.74, 0.72, 0.0), Color(0.75, 0.74, 0.72, 0.28), Color(0.75, 0.74, 0.72, 0)], puff(false))
 		"breath":
 			_set_p(p, 60, 0.9, 9, 24, 34, Vector3(0, -3, 0), 0.9, 3.6, [Color(3.4, 2.4, 1.0, 0.9), Color(2.6, 0.8, 0.12, 0.9), Color(0.4, 0.06, 0.02, 0)], puff(true))
 		"trail":

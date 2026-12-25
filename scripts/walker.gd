@@ -1,6 +1,6 @@
 class_name Walker
 extends Node3D
-## Pieter of Hylke te voet: lopen, springen, volgen en neergaan.
+## Pieter of Hilke te voet: lopen, springen, volgen en neergaan.
 
 var who := ""
 var human := Human.new()

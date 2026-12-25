@@ -1,4 +1,4 @@
-"""Maakt Pieter en Hylke uit het vrije (CC0) MakeHuman-basismodel.
+"""Maakt Pieter en Hilke uit het vrije (CC0) MakeHuman-basismodel.
 Nodig: bpy, numpy, scipy en een kopie van github.com/makehumancommunity/mpfb2.
 Uitvoeren: python3 tools/make_people.py <map van mpfb2>"""
 import sys, gzip, json, math, random
@@ -281,7 +281,7 @@ M = "macrodetails/"
 person("Pieter", [(M + "caucasian-male-young", 1), (M + "universal-male-young-averagemuscle-averageweight", .7), (M + "universal-male-young-maxmuscle-averageweight", .3)],
        dict(height=1.82, waist=.02, skin=(.72, .47, .34), lips=(.50, .24, .18), stubble=True, shirt=(.075, .115, .13), inner=(.02, .02, .022), jacket=True, knit=0, loose=.006, pants=(.10, .085, .062), leg=.008,
             shoe=(.16, .085, .045), sole=(.02, .018, .016), hair=(.17, .09, .045), fade=.2, long=0, brow=1.25, glasses=False))
-person("Hylke", [(M + "caucasian-female-young", 1), (M + "universal-female-young-averagemuscle-averageweight", 1), ("breast/female-young-averagemuscle-averageweight-averagecup-maxfirmness", .5),
+person("Hilke", [(M + "caucasian-female-young", 1), (M + "universal-female-young-averagemuscle-averageweight", 1), ("breast/female-young-averagemuscle-averageweight-averagecup-maxfirmness", .5),
                  ("buttocks/buttocks-volume-incr", 1.), ("hip/hip-scale-horiz-incr", .45), ("legs/l-upperleg-fat-incr", .35), ("legs/r-upperleg-fat-incr", .35)],
        dict(height=1.68, waist=.035, skin=(.78, .54, .42), lips=(.55, .22, .20), stubble=False, shirt=(.42, .27, .13), inner=(.5, .5, .5), jacket=False, knit=1, loose=.004, pants=(.075, .095, .15), leg=.0,
             shoe=(.62, .60, .56), sole=(.75, .74, .72), hair=(.18, .092, .046), fade=.35, long=.40, brow=.9, glasses=True))

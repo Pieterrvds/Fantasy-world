@@ -114,7 +114,7 @@ func _drive() -> void:
 		var to := foe.center() - g.camera.position
 		g._cam_idle = 0.0
 		g.cam_yaw = lerp_angle(g.cam_yaw, atan2(-to.x, -to.z), 0.25)
-		g.cam_pitch = lerpf(g.cam_pitch, clampf(asin(to.normalized().y), -1.0, 0.85), 0.25)
+		g.cam_pitch = lerpf(g.cam_pitch, clampf(asin(to.normalized().y), -1.3, 0.85), 0.25)
 		c.fire = g._aim_beast != null and not g.jammed()
 		if weak:  # een beginner: mikt vaak mis
 			c.fire = c.fire and randf() < 0.22

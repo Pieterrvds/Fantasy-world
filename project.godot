@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Fantasy World"
-config/description="Pieter en Hylke rijden met een camper rond een betoverd Gran Canaria."
+config/description="Pieter en Hilke rijden met een camper rond een betoverd Gran Canaria."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
@@ -18,6 +18,25 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 
+[shader_globals]
+
+clear_from={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+clear_to={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+clear_house={
+"type": "float",
+"value": 0.0
+}
+clear_wide={
+"type": "float",
+"value": 0.0
+}
+
 [input_devices]
 
 pointing/emulate_touch_from_mouse=false
@@ -27,10 +46,10 @@ pointing/emulate_mouse_from_touch=true
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/size=2048
 lights_and_shadows/directional_shadow/size.mobile=2048
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
-textures/default_filters/anisotropic_filtering_level=3
+textures/default_filters/anisotropic_filtering_level=2
 anti_aliasing/quality/msaa_3d=1
 limits/opengl/max_lights_per_object=8
 environment/defaults/default_clear_color=Color(0.04, 0.035, 0.05, 1)

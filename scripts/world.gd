@@ -8,6 +8,7 @@ var sea := Sea.new()
 var road := RoadMesh.new()
 var houses := Houses.new()
 var flora := Flora.new()
+var clutter := Clutter.new()
 var landmarks := Landmarks.new()
 
 
@@ -16,7 +17,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	for n: Node in [sky, terrain, sea, road, landmarks, houses, flora]:
+	for n: Node in [sky, terrain, sea, road, landmarks, houses, flora, clutter]:
 		add_child(n)
 
 
@@ -24,6 +25,7 @@ func update(eye: Vector3, delta: float, budget := 1.0) -> void:
 	sky.refresh(delta)
 	terrain.update(eye)
 	flora.update(eye, budget)
+	clutter.update(eye)
 	landmarks.update(eye, delta, sky.night())
 	houses.material.set_shader_parameter("night", sky.night())
 

@@ -15,6 +15,7 @@ var moon := DirectionalLight3D.new()
 var fill := DirectionalLight3D.new()
 var _mat := ShaderMaterial.new()
 var _menace := 0.0
+var _drawn := Vector2(-99, 0)
 
 # uur, boven, horizon, zonkleur, zonsterkte, omgevingslicht, sterkte
 const KEYS := [
@@ -62,11 +63,10 @@ func _ready() -> void:
 		l.shadow_enabled = l == sun
 		l.shadow_bias = 0.06
 		l.shadow_normal_bias = 1.6
-		l.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if not low_end() else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		l.directional_shadow_max_distance = 230.0
-		l.directional_shadow_split_1 = 0.07
-		l.directional_shadow_split_2 = 0.2
-		l.directional_shadow_split_3 = 0.45
+		l.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		l.directional_shadow_max_distance = 115.0
+		l.directional_shadow_split_1 = 0.22
+		l.directional_shadow_fade_start = 0.85
 		l.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 		add_child(l)
 	moon.light_color = Color(0.55, 0.68, 1.0)
@@ -125,6 +125,9 @@ func refresh(delta: float) -> void:
 	env.fog_light_energy = 0.8
 	env.fog_sun_scatter = 0.25 * (1.0 - n)
 	env.fog_density = lerpf(0.00026, 0.00042, n) + _menace * 0.0006
+	if absf(hour - _drawn.x) < 0.012 and absf(_menace - _drawn.y) < 0.015:
+		return
+	_drawn = Vector2(hour, _menace)
 	_mat.set_shader_parameter("top", top)
 	_mat.set_shader_parameter("horizon", hor)
 	_mat.set_shader_parameter("sun_color", sc)

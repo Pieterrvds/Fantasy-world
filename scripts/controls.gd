@@ -8,6 +8,7 @@ var move := Vector2.ZERO  # x rechts, y vooruit
 var look := Vector2.ZERO
 var fire := false
 var run := false
+var zoom := false
 var hand_brake := false
 var touch := false
 var enabled := false
@@ -51,6 +52,7 @@ func release() -> void:
 	_holds.clear()
 	move = Vector2.ZERO
 	fire = false
+	zoom = false
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -70,7 +72,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			capture(true)
 		elif e.button_index == MOUSE_BUTTON_LEFT:
 			_holds["mouse"] = e.pressed
-		elif e.button_index == MOUSE_BUTTON_RIGHT and e.pressed:
+		elif e.button_index == MOUSE_BUTTON_RIGHT:
+			_holds["zoom"] = e.pressed
+		elif e.button_index == MOUSE_BUTTON_MIDDLE and e.pressed:
 			pressed["rocket"] = true
 	elif e is InputEventScreenTouch:
 		touch = true
@@ -95,7 +99,7 @@ func _touch(id: int, p: Vector2, down: bool) -> void:
 		var q: Array = _buttons[b]
 		if p.distance_to(q[0]) < q[1] * 1.15:
 			_press_id[id] = b
-			if b not in ["fire", "brake"]:
+			if b not in ["fire", "brake", "turbo"]:
 				pressed[b] = true
 			if b == "fire":
 				_look_id = id
@@ -122,7 +126,8 @@ func read() -> void:
 		pressed["pause"] = true
 	elif enabled and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_had_mouse = true
-	run = _key(KEY_SHIFT) or (touch and _stick.length() > 0.88)
+	run = enabled and (_key(KEY_SHIFT) or (touch and not driving and _stick.length() > 0.88) or _press_id.values().has("turbo"))
+	zoom = enabled and _holds.get("zoom", false)
 	hand_brake = enabled and (_key(KEY_SPACE) or _press_id.values().has("brake"))
 	fire = enabled and (_holds.get("mouse", false) or _key(KEY_CTRL) or _press_id.values().has("fire"))
 	if pilot.is_valid():
@@ -152,6 +157,7 @@ func _draw() -> void:
 	_button("fire", Vector2(s.x - 120, s.y - 130), 62, "VUUR", Color(0.95, 0.55, 0.2))
 	if driving:
 		_button("brake", Vector2(s.x - 262, s.y - 82), 42, "REM")
+		_button("turbo", Vector2(s.x - 358, s.y - 82), 40, "TURBO", Color(0.4, 0.75, 0.95))
 	else:
 		_button("jump", Vector2(s.x - 262, s.y - 82), 42, "SPRING")
 	if show_rocket:

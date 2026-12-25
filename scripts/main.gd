@@ -42,6 +42,26 @@ var _cam_pos := Vector3.ZERO
 var _cam_idle := 9.0
 var _cam_dist := 8.0
 var _shake := 0.0
+var _aim_prop: Props.Item
+var _aim_wall := false
+var _aiming := 0.0  # 0 rijden of lopen, 1 vechten: camera hoger en opzij
+var _zoom := 0.0
+var _through := 0.0
+var _walked := {"pieter": 0.0, "hilke": 0.0}
+var _nature := 6.0
+var _coast := 0.0
+var _coast_t := 0.0
+var _heart := 0.0
+var _beep := 0.0
+var _was_turbo := false
+var _skid_from: Array = [null, null]
+var _turbo_fire: CPUParticles3D
+var _tyre_smoke: CPUParticles3D
+var _breaths := 0
+var _warm: Array = []
+var _warm_left := 0
+var props := Props.new()
+var quality := Quality.new()
 var _heat := 0.0
 var _jammed := false
 var _gun_cool := 0.0
@@ -50,6 +70,7 @@ var _rockets: Array = []
 var _rocks: Array = []
 var _spawn_in := 12.0
 var _wave_in := 0.0
+var _mercy := 0  # mislukte pogingen sinds de laatste tankbeurt: het eiland wordt dan wat milder
 var _combo := 0
 var _combo_left := 0.0
 var _aim_point := Vector3.ZERO
@@ -88,13 +109,15 @@ func _ready() -> void:
 	camper.scraped.connect(func(p: Vector3) -> void:
 		if rng.randf() < 0.3:
 			fx.burst("spark", p, Vector3.UP)
-			sound.play("scrape", -10.0))
+			sound.at("scrape", p, -8.0))
 	camper.landed.connect(func(f: float) -> void:
 		_shake = maxf(_shake, f * 0.03)
-		sound.play("thud", -6.0)
+		sound.play("land" if f < 7.0 else "thud", clampf(f - 14.0, -12.0, -3.0))
+		if f > 7.0:
+			fx.burst("dust", camper.position, Vector3.UP, 1.5)
 		if f > 11.0:
 			_hurt_camper((f - 11.0) * 2.2))
-	for w: String in ["pieter", "hylke"]:
+	for w: String in ["pieter", "hilke"]:
 		var n := Walker.new().setup(w)
 		n.world = world
 		walkers[w] = n
@@ -107,6 +130,12 @@ func _ready() -> void:
 	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(controls)
 	hud.controls = controls
+	props.game = self
+	add_child(props)
+	quality.world = world
+	add_child(quality)
+	_turbo_fire = fx.stream("turbo")
+	_tyre_smoke = fx.stream("smoke_tyre")
 	_wheel_dust = fx.stream("wheel")
 	_engine_smoke = fx.stream("engine")
 	_rock_mesh = world.landmarks.crag([Vector2(0.3, -0.9), Vector2(0.9, -0.4), Vector2(1.0, 0.2), Vector2(0.6, 0.8), Vector2(0.2, 0.95)], 5, 0.2, Color(0.4, 0.33, 0.27), 12, 8)
@@ -117,6 +146,7 @@ func _ready() -> void:
 	world.sky.hour = 18.0
 	hud.show_title(FileAccess.file_exists(SAVE))
 	sound.music(0.0)
+	_warm_left = 40
 
 
 	for q: Dictionary in Island.places:
@@ -134,7 +164,7 @@ func _reset_positions() -> void:
 	var hall := world.landmarks.plane.position
 	var towards := signf((hall - p).dot(side))
 	for i in 2:
-		var w: Walker = walkers[["pieter", "hylke"][i]]
+		var w: Walker = walkers[["pieter", "hilke"][i]]
 		w.position = p + side * towards * (6.9 + i * 1.5) + d * (-8.5 - i * 0.9)
 		w.position.y = Island.ground(w.position.x, w.position.z, p.y)
 		var t := camper.position - w.position
@@ -178,6 +208,7 @@ func resume_saved() -> void:
 
 
 func _checkpoint() -> void:
+	_mercy = 0
 	checkpoint = {"x": camper.position.x, "y": camper.position.y, "z": camper.position.z, "yaw": camper.yaw, "s": furthest, "points": points, "earned": earned, "kills": kills,
 		"up": upgrades.duplicate(), "stamps": stamps.duplicate(), "cleared": cleared.duplicate(), "fuelled": fuelled.duplicate(), "quizzed": quizzed.duplicate(),
 		"hour": world.sky.hour, "active": active, "elapsed": elapsed, "fuel": camper.fuel}
@@ -189,9 +220,11 @@ func _checkpoint() -> void:
 ## Opnieuw vanaf de laatste tankbeurt. Doodgaan kost een kwart van je punten.
 func retry(penalty := true) -> void:
 	var c := checkpoint
+	_mercy = mini(4, _mercy + 1) if penalty else 0
 	for b in beasts:
 		b.queue_free()
 	beasts.clear()
+	props.reset()
 	for l: Array in [_rockets, _rocks]:
 		for r: Array in l:
 			r[0].queue_free()
@@ -265,7 +298,7 @@ func me() -> Walker:
 
 
 func mate() -> Walker:
-	return walkers["hylke" if active == "pieter" else "pieter"]
+	return walkers["hilke" if active == "pieter" else "pieter"]
 
 
 func _name(who: String) -> String:
@@ -306,6 +339,10 @@ func _process(delta: float) -> void:
 	controls.pressed.clear()
 	var eye := camera.position
 	world.update(eye, delta, 1.0 if phase == PLAY else 3.0)
+	props.update(focus() if phase != TITLE else eye, delta)
+	_see_through(delta)
+	if _warm_left > 0:
+		_warm_up()
 	camper.animate(delta, world.sky.night())
 	hud.refresh(delta)
 	_music(delta)
@@ -344,10 +381,11 @@ func _play(delta: float) -> void:
 	_stations(delta)
 	_places(delta)
 	_ambient(delta)
+	_ambience(delta)
 	_survive(delta)
 	_camera(delta)
 	_clock(delta)
-	sound.engine(driving, absf(camper.speed()), camper.throttle, camper.fuel > 0.0)
+	sound.engine(driving, absf(camper.speed()), camper.throttle, camper.fuel > 0.0, camper.turbo)
 
 
 func _clock(delta: float) -> void:
@@ -437,7 +475,7 @@ func _intro_cam(delta: float) -> void:
 		e.y = maxf(e.y, Island.height(e.x, e.z) + 2.0)
 		camera.look_at_from_position(e, c)
 	else:
-		var m: Vector3 = (walkers.pieter.position + walkers.hylke.position) * 0.5
+		var m: Vector3 = (walkers.pieter.position + walkers.hilke.position) * 0.5
 		var out: Vector3 = (m - camper.position).normalized()
 		var side := out.cross(Vector3.UP)
 		var e: Vector3 = m + out * -3.1 + side * (1.1 - _intro_t * 0.03) + Vector3(0, 1.62, 0)
@@ -462,14 +500,18 @@ func _orbit_cam(delta: float) -> void:
 
 
 func _look(delta: float) -> void:
-	var l := controls.look
+	_zoom = move_toward(_zoom, 1.0 if controls.zoom else 0.0, delta * 6.0)
+	var foe := _nearest_beast(focus(), 75.0) != null or not _rocks.is_empty()
+	var goal := 1.0 if controls.fire or controls.zoom or fuelling >= 0.0 else (0.75 if foe else 0.0)
+	_aiming = lerpf(_aiming, goal, minf(1.0, delta * (5.0 if goal > _aiming else 1.6)))
+	var l := controls.look * lerpf(1.0, 0.5, _zoom)
 	controls.look = Vector2.ZERO
 	if l.length() > 0.0005:
 		_cam_idle = 0.0
 	else:
 		_cam_idle += delta
 	cam_yaw = wrapf(cam_yaw - l.x, -PI, PI)
-	cam_pitch = clampf(cam_pitch - l.y, -1.0, 0.85)
+	cam_pitch = clampf(cam_pitch - l.y, -1.3, 0.85)
 	if driving and _cam_idle > (2.2 if not controls.fire else 9.0) and absf(camper.speed()) > 3.0 and fuelling < 0.0:
 		var back := camper.yaw if camper.speed() > -1.0 else camper.yaw + PI
 		cam_yaw = lerp_angle(cam_yaw, back, minf(1.0, delta * 2.4))
@@ -485,17 +527,20 @@ func _camera(delta: float) -> void:
 	var want: Vector3
 	if driving:
 		var sp := absf(camper.speed())
-		pivot = camper.position + Vector3(0, 3.1, 0)
-		_cam_dist = lerpf(_cam_dist, 9.4 + sp * 0.07, minf(1.0, delta * 3.0))
-		want = pivot + arm * Vector3(0, 0.35 + maxf(0.0, cam_pitch) * 1.5, _cam_dist)
-		camera.fov = lerpf(camera.fov, 64.0 + sp * 0.45, minf(1.0, delta * 3.0))
+		# Bij gevaar gaat de camera hoger en opzij, zodat de camper niet voor het vizier staat.
+		# Steil omlaag kijken: lager en recht boven de camper, zodat je ook raakt wat ertegenaan staat.
+		var steep := smoothstep(0.35, 1.0, -cam_pitch)
+		pivot = camper.position + Vector3(0, lerpf(lerpf(3.1, lerpf(4.3, 1.6, steep), _aiming), 4.1, _zoom), 0)
+		_cam_dist = lerpf(_cam_dist, lerpf(lerpf(9.4 + sp * 0.07, 8.2, _aiming), 2.2, _zoom), minf(1.0, delta * (3.0 if _zoom == 0.0 else 9.0)))
+		want = pivot + arm * Vector3(lerpf(2.7 * _aiming * (1.0 - steep), 1.0, _zoom), 0.35 + maxf(0.0, cam_pitch) * 1.5 * (1.0 - _zoom), _cam_dist)
+		camera.fov = lerpf(camera.fov, lerpf(64.0 + sp * 0.45 + (9.0 if camper.turbo else 0.0), 42.0, _zoom), minf(1.0, delta * (3.0 if _zoom == 0.0 else 10.0)))
 	else:
 		var w := me()
 		pivot = w.position + Vector3(0, 1.62, 0)
 		var close := 1.0 if controls.fire or w.human.aim > 0.5 else 0.0
-		_cam_dist = lerpf(_cam_dist, lerpf(3.6, 2.5, close), minf(1.0, delta * 7.0))
-		want = pivot + arm * Vector3(0.62, 0.12, _cam_dist)
-		camera.fov = lerpf(camera.fov, lerpf(66.0, 58.0, close), minf(1.0, delta * 7.0))
+		_cam_dist = lerpf(_cam_dist, lerpf(lerpf(3.6, 2.5, close), 1.7, _zoom), minf(1.0, delta * 7.0))
+		want = pivot + arm * Vector3(lerpf(0.62, 0.78, maxf(close, _aiming)), 0.12, _cam_dist)
+		camera.fov = lerpf(camera.fov, lerpf(lerpf(66.0, 58.0, close), 40.0, _zoom), minf(1.0, delta * 9.0))
 	# Niet door de grond of door een gevel.
 	var dir := want - pivot
 	var len_ := dir.length()
@@ -505,11 +550,14 @@ func _camera(delta: float) -> void:
 	while t < len_:
 		var q := pivot + dir * t
 		var g := maxf(Island.height(q.x, q.z), 0.0)
-		if q.y < g + 0.35 or Houses.push_out(q.x, q.z, q.y, 0.25) != Vector2.ZERO:
+		if q.y < g + 0.35 or Houses.push_out(q.x, q.z, q.y, 0.25) != Vector2.ZERO or (not driving and _in_camper(q)):
 			ok = maxf(0.6, t - 0.5)
 			break
 		t += 0.45
 	want = pivot + dir * ok
+	# Staat de camera te dicht op de speler, dan zou die het beeld vullen: even niet tonen.
+	for w: Walker in walkers.values():
+		w.human.visible = driving or w != me() or ok > 1.3
 	_cam_pos = want if ok < len_ or _cam_pos.distance_to(want) > 20.0 else _cam_pos.lerp(want, minf(1.0, delta * 22.0))
 	_shake = maxf(0.0, _shake - delta * 1.8)
 	var j := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), 0) * minf(_shake, 0.7) * 0.22
@@ -526,6 +574,7 @@ func _enter() -> void:
 	_seat_gunner()
 	_cam_dist = 6.0
 	sound.play("door", -6.0)
+	sound.play("start", -6.0)
 	hud.goal("")
 
 
@@ -580,8 +629,11 @@ func _drive(delta: float) -> void:
 	camper.throttle = m.y if fuelling < 0.0 else 0.0
 	camper.steer = m.x if fuelling < 0.0 else 0.0
 	camper.brake = controls.hand_brake or fuelling >= 0.0
+	camper.turbo_on = controls.run and fuelling < 0.0
 	camper.step(delta)
 	_ram()
+	_plough()
+	_tyre_marks(delta)
 	for w: Walker in walkers.values():
 		if fuelling < 0.0 or w == me():
 			w.position = camper.position
@@ -598,6 +650,10 @@ func _drive(delta: float) -> void:
 		_unstick()
 	if controls.take("horn"):
 		sound.play("horn", -4.0)
+		for b in beasts:  # schrikken van de toeter
+			if b.alive() and b.kind in ["tibicena", "hagedis"] and b.position.distance_to(camper.position) < 22.0:
+				b._flinch = 1.0
+				b._wait = maxf(b._wait, 1.2)
 	var sp := absf(camper.speed())
 	_wheel_dust.emitting = camper.grounded and ((not camper.on_road and sp > 4.0) or (controls.hand_brake and sp > 6.0))
 	_wheel_dust.position = camper.position - camper.forward() * 1.9 + Vector3(0, 0.25, 0)
@@ -646,9 +702,15 @@ func _walk(delta: float) -> void:
 	var w := me()
 	var m := controls.move
 	var wish := Basis(Vector3.UP, cam_yaw) * Vector3(m.x, 0, -m.y)
-	var aim := controls.fire
+	var aim := controls.fire or controls.zoom
 	var speed := 6.8 if controls.run and not aim else (3.0 if aim else 4.2)
-	w.step(delta, wish, speed, controls.take("jump"))
+	var hop := controls.take("jump")
+	var was := w.grounded
+	if hop and was and w.alive():
+		sound.play("jump", -14.0)
+	w.step(delta, wish, speed, hop)
+	if w.grounded and not was:
+		sound.play("land", -10.0)
 	w.human.aim = 1.0 if aim else 0.0
 	w.human.pitch = clampf(cam_pitch, -0.8, 0.8)
 	if aim:
@@ -669,6 +731,8 @@ func _walk(delta: float) -> void:
 	for q: Walker in walkers.values():
 		var out := keep_from_camper(q.position, 0.35)
 		q.position += Vector3(out.x, 0, out.y)
+		props.nudge(q.position, q.vel)
+		_steps(q, delta)
 	# De camper blijft gewoon staan.
 	camper.throttle = 0.0
 	camper.brake = true
@@ -680,6 +744,11 @@ func _walk(delta: float) -> void:
 		_enter()
 
 
+func _in_camper(p: Vector3) -> bool:
+	var l := camper.global_transform.affine_inverse() * p
+	return absf(l.x) < 1.35 and absf(l.z) < 3.2 and l.y < 3.3 and l.y > -0.5
+
+
 func keep_from_camper(p: Vector3, r: float) -> Vector2:
 	var l := camper.global_transform.affine_inverse() * p
 	var ex := 1.05 + r - absf(l.x)
@@ -689,6 +758,227 @@ func keep_from_camper(p: Vector3, r: float) -> Vector2:
 	var o := Vector3(signf(l.x) * ex, 0, 0) if ex < ez else Vector3(0, 0, signf(l.z) * ez)
 	o = camper.basis * o
 	return Vector2(o.x, o.z)
+
+
+# --- botsen met de omgeving
+
+func _plough() -> void:
+	props.ram(camper)
+	var v := camper.vel
+	var speed := Vector2(v.x, v.z).length()
+	if speed < 2.5:
+		return
+	for k: float in [1.9, -0.4]:
+		for p: Array in world.flora.trample(camper.position + camper.forward() * k * signf(camper.speed()), 0.95):
+			var kind: int = p[0]
+			fx.burst("leaves", p[1] + Vector3.UP * 0.6, v.normalized() + Vector3.UP * 0.8, 1.0 + p[3] * 0.3)
+			sound.at("rustle", p[1], clampf(speed * 0.5 - 8.0, -8.0, 2.0))
+			if kind == Plants.CARDON or kind == Plants.BANANA:
+				props.uproot(Props.TRUNK if kind == Plants.CARDON else Props.STEM, p[1], p[2], p[3], v)
+				sound.at("wood", p[1], -4.0)
+				camper.vel *= 0.94
+				camper.jolt(2.5)
+				_shake = maxf(_shake, 0.14)
+			else:
+				camper.vel *= 0.985
+				camper.jolt(0.7)
+
+
+## Een krat of meloen is kapot: er zit altijd iets nuttigs in.
+func smashed(kind: int, at: Vector3) -> void:
+	if phase != PLAY:
+		return
+	if kind == Props.MELON:
+		gain(2, "Meloen")
+		return
+	sound.at("wood", at, 2.0)
+	var roll := rng.randf()
+	if roll < 0.22 and camper.fuel < camper.tank * 0.9:
+		camper.fuel = minf(camper.tank, camper.fuel + 6.0)
+		hud.score_pop("Jerrycan: benzine", 0)
+		sound.play("loot", -9.0)
+	elif roll < 0.42 and camper.hp < camper.max_hp * 0.95:
+		camper.hp = minf(camper.max_hp, camper.hp + 7.0)
+		hud.score_pop("Gereedschap: camper hersteld", 0)
+		sound.play("loot", -9.0)
+	else:
+		gain(6, "Krat")
+
+
+## Remsporen, rook en gierende banden als de wielen slippen.
+func _tyre_marks(delta: float) -> void:
+	var sp := absf(camper.speed())
+	var s := camper.slide if camper.grounded else 0.0
+	for i in 2:
+		var w: Vector3 = Camper.WHEELS[i + 2]
+		var p := camper.global_transform * Vector3(w.x, 0, w.z)
+		if s > 0.22 and camper.paved:
+			if _skid_from[i] == null:
+				_skid_from[i] = p
+			elif p.distance_to(_skid_from[i]) > 0.45:
+				fx.skid(_skid_from[i], p, camper.basis.y)
+				_skid_from[i] = p
+		else:
+			_skid_from[i] = null
+	_tyre_smoke.emitting = s > 0.35 and camper.paved and sp > 4.0
+	_tyre_smoke.position = camper.position - camper.forward() * 1.7 + Vector3(0, 0.2, 0)
+	if camper.grounded:
+		sound.loop("skid", (s * 0.5) if camper.paved else 0.0, 0.85 + s * 0.3)
+		sound.loop("tyre", clampf(sp / 30.0, 0.0, 1.0) * (0.45 if camper.paved else 0.2), 0.7 + sp * 0.025)
+		sound.loop("gravel", clampf(sp / 16.0, 0.0, 1.0) * (0.0 if camper.paved else 0.75), 0.85 + sp * 0.012)
+		if s > 0.45 and sp > 7.0:
+			camper.turbo_left = minf(1.0, camper.turbo_left + delta * 0.16)
+	sound.loop("wind", clampf((sp - 9.0) / 30.0, 0.0, 0.5), 0.8 + sp * 0.02)
+	_turbo_fire.emitting = camper.turbo
+	_turbo_fire.position = camper.global_transform * Vector3(-0.55, 0.35, 2.85)
+	_turbo_fire.direction = -camper.forward()
+	if camper.turbo and not _was_turbo:
+		sound.play("turbo", -4.0, rng.randf_range(0.95, 1.05))
+	_was_turbo = camper.turbo
+
+
+# --- omgeving horen
+
+func _steps(w: Walker, delta: float) -> void:
+	var v := Vector2(w.vel.x, w.vel.z).length()
+	if not w.grounded or v < 0.6 or not w.alive():
+		return
+	_walked[w.who] += v * delta
+	if _walked[w.who] > (1.25 if v > 5.0 else 0.78):
+		_walked[w.who] = 0.0
+		var r := Island.road(w.position.x, w.position.z, w.position.y)
+		var hard: bool = not r.is_empty() and r.dist < r.width * 0.5 + 0.2
+		sound.at("step_road" if hard else "step_sand", w.position, -9.0 if w == me() else -13.0)
+
+
+func _beast_steps(b: Beast, d: float) -> void:
+	if not b.alive():
+		return
+	var n := int(b._phase / (TAU if b.kind == "draak" else PI))
+	if n == b.foot:
+		return
+	b.foot = n
+	var v := Vector2(b.vel.x, b.vel.z).length()
+	match b.kind:
+		"draak":
+			if d < 150.0:
+				sound.at("flap", b.center(), 5.0)
+		"trol":
+			if v > 0.5 and d < 70.0:
+				sound.at("stomp", b.position, 2.0)
+				_shake = maxf(_shake, clampf(0.22 - d * 0.007, 0.0, 0.2))
+				if d < 45.0:
+					fx.burst("dust", b.position, Vector3.UP, 0.8)
+		_:
+			if v > 1.0 and d < 32.0:
+				sound.at("paw", b.position, -7.0)
+
+
+func _ambience(delta: float) -> void:
+	var f := focus()
+	var night := world.sky.night()
+	_coast_t -= delta
+	if _coast_t <= 0.0:
+		_coast_t = 0.6
+		var near := 400.0
+		for i in 12:
+			var a := TAU * i / 12.0
+			for r: float in [15.0, 35.0, 70.0, 130.0]:
+				if Island.height(f.x + cos(a) * r, f.z + sin(a) * r) < 0.0:
+					near = minf(near, r)
+					break
+		_coast = clampf(1.0 - near / 150.0, 0.0, 1.0) * clampf(1.0 - f.y / 110.0, 0.15, 1.0)
+	sound.loop("sea", _coast * 0.55)
+	sound.loop("night", night * 0.16 * (1.0 - _coast * 0.5))
+	sound.loop("wind", clampf((f.y - 40.0) / 260.0, 0.0, 0.28) + world.sky._menace * 0.3)
+	for w: Vector3 in world.landmarks.falls:
+		var d := w.distance_to(camera.position)
+		if d < 110.0:
+			sound.loop("fall", pow(1.0 - d / 110.0, 1.6) * 0.8)
+	for b in beasts:
+		if b._breath and b._breath.emitting:
+			sound.loop("fire", clampf(1.0 - b.position.distance_to(f) / 90.0, 0.0, 0.9))
+	# Bijna kapot of bijna leeg: dat hoor je.
+	var hp := camper.hp / camper.max_hp if driving else me().hp / 100.0
+	if hp < 0.3:
+		sound.loop("heart", 0.75, 1.0 + (0.3 - hp) * 1.4)
+	if driving and camper.fuel < camper.tank * 0.12 and camper.fuel > 0.0:
+		_beep -= delta
+		if _beep <= 0.0:
+			_beep = 2.6
+			sound.play("beep", -16.0)
+	# Af en toe iets uit de buurt: meeuwen, geiten, een hond in het dorp, een uil in de nacht.
+	_nature -= delta
+	if _nature > 0.0:
+		return
+	_nature = rng.randf_range(4.0, 11.0)
+	var a := rng.randf() * TAU
+	var where := f + Vector3(cos(a), 0.15, sin(a)) * rng.randf_range(25.0, 70.0)
+	var town := Houses.grid.has(Vector2i(floori(where.x / 32.0), floori(where.z / 32.0)))
+	var pick: Array = []
+	if world.sky.menace > 0.5:
+		pick = ["thunder"]
+	else:
+		if town:
+			pick.append_array(["dog", "dog", "bell"] if night > 0.4 else ["dog", "rooster", "bell"])
+		if _coast > 0.3:
+			pick.append_array(["gull", "gull", "ship"] if night < 0.5 else ["ship"])
+		if night > 0.4:
+			pick.append_array(["owl", "owl"])
+		else:
+			pick.append_array(["bird", "bird"])
+		if f.y > 50.0 and not town:
+			pick.append_array(["goat", "goat_bell", "goat_bell"])
+	sound.at(pick[rng.randi() % pick.size()], where, 0.0 if pick[0] == "thunder" else -3.0)
+
+
+# --- vrij zicht en voorladen
+
+func _see_through(delta: float) -> void:
+	var on := phase == PLAY and _aiming > 0.3
+	_through = move_toward(_through, 1.0 if on and _aim_beast != null else 0.0, delta * 5.0)
+	var to := focus() + Vector3(0, 1.5, 0)
+	if on:
+		to = _aim_beast.center() if is_instance_valid(_aim_beast) and _aim_beast != null else _aim_point
+	RenderingServer.global_shader_parameter_set("clear_from", camera.position)
+	RenderingServer.global_shader_parameter_set("clear_to", to)
+	RenderingServer.global_shader_parameter_set("clear_wide", lerpf(0.0 if phase != PLAY else 0.9, 2.8, _aiming if phase == PLAY else 0.0))
+	RenderingServer.global_shader_parameter_set("clear_house", _through)
+
+
+## Toont achter het zwarte titelscherm alles één keer. Zo hapert het spel niet als een wezen of effect voor het eerst verschijnt.
+func _warm_up() -> void:
+	_warm_left -= 1
+	var c := camera.position - camera.basis.z * 14.0
+	if _warm.is_empty():
+		for k: String in ["tibicena", "hagedis", "trol", "draak"]:
+			_warm.append(Models.make(k))
+		var r := MeshInstance3D.new()
+		r.mesh = _rock_mesh
+		r.material_override = world.landmarks.rock
+		_warm.append(r)
+		var q := MeshInstance3D.new()
+		q.mesh = _rocket_mesh
+		_warm.append(q)
+		for n: Node3D in _warm:
+			add_child(n)
+			n.scale = Vector3.ONE * 0.3
+		for k: String in ["wheel", "breath", "trail", "engine", "turbo", "smoke_tyre"]:
+			var p := fx.stream(k)
+			p.emitting = true
+			_warm.append(p)
+	for i in _warm.size():
+		_warm[i].position = c + camera.basis.x * (i - 5.0)
+	if _warm_left % 13 == 5:
+		for k: String in ["spark", "dust", "blood", "soul", "fire", "smoke", "splash", "stone", "muzzle", "shell", "chips", "planks", "pulp", "leaves"]:
+			fx.burst(k, c)
+		fx.tracer(c - camera.basis.x * 3.0, c + camera.basis.x * 3.0)
+		fx.flash(c, Color.WHITE, 1.0, 20.0)
+		fx.skid(c, c + camera.basis.x, Vector3.UP)
+	if _warm_left <= 0:
+		for n: Node in _warm:
+			n.queue_free()
+		_warm.clear()
 
 
 # --- mikken en schieten
@@ -714,22 +1004,38 @@ func _aim() -> void:
 			var to := b.center() - from
 			var l := to.length()
 			var off := to.normalized().angle_to(dir)
-			if l < 150.0 and off < help + 0.7 / l:
+			# Vlak bij de camper is mikken het lastigst: daar helpt het vizier het meest.
+			var near := clampf(1.0 - (b.position.distance_to(focus()) - 4.0) / 10.0, 0.0, 1.0)
+			if l < 150.0 and off < help + (0.7 + near * 1.1) / l:
 				help = off
 				best = b
 				dist = l
 				dir = to.normalized()
 	_aim_beast = best
+	_aim_prop = null
+	if best == null:
+		_aim_prop = props.ray(from, dir, minf(dist, 140.0))
+		if _aim_prop:
+			dist = (_aim_prop.center() - from).dot(dir)
+	_aim_wall = false
 	var t := 3.0
 	while t < dist:
 		var q := from + dir * t
 		if q.y < Island.height(q.x, q.z):
 			dist = t
 			_aim_beast = null
+			_aim_prop = null
+			break
+		# Zonder doelwit slaan kogels in op de gevel; met een doelwit kijk en schiet je erdoor.
+		if best == null and controls.fire and t < 130.0 and Houses.push_out(q.x, q.z, q.y, 0.0) != Vector2.ZERO:
+			dist = t
+			_aim_wall = true
+			_aim_prop = null
 			break
 		t += 1.2 + t * 0.02
 	_aim_point = from + dir * dist
 	hud.on_target = _aim_beast != null
+	hud.on_prop = _aim_prop != null and _aim_prop.kind == Props.BARREL
 
 
 func _shoot(delta: float) -> void:
@@ -756,6 +1062,10 @@ func _shoot(delta: float) -> void:
 		var to := _aim_point + Vector3(rng.randfn(0, 0.12), rng.randfn(0, 0.12), rng.randfn(0, 0.12))
 		fx.tracer(from, to)
 		fx.flash(from, Color(1.0, 0.75, 0.35), 2.2, 9.0)
+		fx.burst("muzzle", from, (to - from).normalized(), 1.5)
+		fx.burst("shell", camper.turret.global_position + Vector3.UP * 0.5, camper.right() + Vector3.UP, 1.4)
+		if rng.randf() < 0.3:
+			sound.at("shell", camper.position, -12.0)
 		sound.play("cannon", -9.0, rng.randf_range(0.94, 1.06))
 		_shake = maxf(_shake, 0.07)
 		_impact(from, to, (9.0 + upgrades.dakkanon * 3.6), 1.6)
@@ -769,7 +1079,14 @@ func _fire_rifle(w: Walker, to: Vector3, share: float) -> void:
 	var from := w.muzzle.global_position
 	fx.tracer(from, to)
 	fx.flash(from, Color(1.0, 0.75, 0.35), 1.4, 6.0)
-	sound.play("rifle", -10.0 if share > 0.9 else -16.0, rng.randf_range(0.95, 1.05))
+	fx.burst("muzzle", from, (to - from).normalized(), 0.8)
+	fx.burst("shell", w.human.gun.global_position, w.human.gun.global_basis.x + Vector3.UP * 0.8, 1.0)
+	if rng.randf() < 0.5:
+		sound.at("shell", w.position, -14.0)
+	if share > 0.9:
+		sound.play("rifle", -10.0, rng.randf_range(0.95, 1.05))
+	else:
+		sound.at("rifle", from, -9.0)
 	_impact(from, to, (13.0 + upgrades.geweer * 5.5) * share, 1.0)
 
 
@@ -778,20 +1095,33 @@ func _impact(from: Vector3, to: Vector3, dmg: float, push: float) -> void:
 	var reach := from.distance_to(to) + 2.0
 	var best := Vector2(INF, 0)
 	var who: Beast
+	var prop := props.ray(from, dir, reach)
 	for b in beasts:
 		if b.alive():
 			var r := b.ray(from, dir, reach)
 			if r.x < best.x:
 				best = r
 				who = b
+	if prop and (prop.center() - from).dot(dir) < best.x:
+		fx.burst("spark", prop.center(), -dir, 0.8)
+		props.shot(prop, dir)
+		# Licht spul houdt geen kogel tegen: wie achter een kegel of kist staat, wordt toch geraakt.
+		if who == null or prop.kind == Props.BARREL:
+			return
 	if who:
 		var at := from + dir * best.x
 		fx.burst("blood", at, -dir, 1.0)
 		sound.play("hit", -13.0, rng.randf_range(0.9, 1.15))
+		if best.y > 0.5:
+			sound.play("crit", -15.0, rng.randf_range(0.95, 1.1))
 		hud.marker(best.y > 0.5)
 		who.hurt(dmg * (1.9 if best.y > 0.5 else 1.0), from, push)
 	elif reach < 200.0:
+		var hard := _aim_wall or Island.normal(to.x, to.z).y < 0.75
 		fx.burst("dust", to, Vector3.UP, 0.35)
+		fx.burst("chips", to, -dir + Vector3.UP * 0.6, 1.0)
+		if rng.randf() < 0.55:
+			sound.at("ricochet" if hard and rng.randf() < 0.45 else "dirt", to, -4.0)
 
 
 func _fire_rocket() -> void:
@@ -828,7 +1158,7 @@ func throw_rock(b: Beast, from: Vector3, target: Array) -> void:
 	var v := (to - from) / t
 	v.y += GRAVITY * 0.5 * t
 	_rocks.append([n, v, b, 0.0, 24.0 * b.power])
-	sound.play("throw", -4.0)
+	sound.at("throw", from, 2.0)
 
 
 func _projectiles(delta: float) -> void:
@@ -877,7 +1207,8 @@ func _projectiles(delta: float) -> void:
 		if done:
 			fx.burst("stone", n.position, Vector3.UP, 1.4)
 			fx.burst("dust", n.position, Vector3.UP, 1.8)
-			sound.play("thud", -3.0)
+			sound.at("stomp", n.position, 2.0)
+			props.blast(n.position, 3.0)
 			if n.position.distance_to(focus()) < 12.0:
 				_shake = maxf(_shake, 0.45)
 			n.queue_free()
@@ -891,7 +1222,18 @@ func _end_trail(p: CPUParticles3D) -> void:
 
 func blast(at: Vector3, radius: float, dmg: float) -> void:
 	fx.explosion(at, radius / 8.0)
-	sound.play("boom", 0.0 if at.distance_to(camera.position) < 60.0 else -8.0)
+	sound.play("boom", clampf(1.0 - at.distance_to(camera.position) * 0.09, -16.0, 0.0), rng.randf_range(0.92, 1.08))
+	props.blast(at, radius)
+	# Wie te dicht staat, krijgt zelf ook een klap.
+	var near := camper.position.distance_to(at)
+	if phase == PLAY and near < radius:
+		camper.vel += ((camper.position - at) * Vector3(1, 0, 1)).normalized() * 3.0
+		camper.jolt(5.0)
+		_hurt_camper(4.0 * (1.0 - near / radius), true)
+	if phase == PLAY and not driving:
+		for w: Walker in walkers.values():
+			if w.alive() and w.position.distance_to(at) < radius * 0.6:
+				_hurt_walker(w, 10.0)
 	_shake = maxf(_shake, clampf(1.0 - at.distance_to(camera.position) / 70.0, 0.0, 0.9))
 	for b in beasts.duplicate():
 		if b.alive():
@@ -924,6 +1266,8 @@ func _ram() -> void:
 		fx.burst("blood", at, v.normalized() + Vector3.UP * 0.5, 1.8)
 		fx.burst("dust", at, Vector3.UP, 1.2)
 		sound.play("crunch", -2.0, rng.randf_range(0.9, 1.1))
+		camper.jolt(heavy * 0.8 + 1.0)
+		camper.turbo_left = minf(1.0, camper.turbo_left + 0.14)
 		_shake = maxf(_shake, minf(0.6, 0.15 + heavy * 0.05))
 		camper.vel *= maxf(0.25, 1.0 - heavy * 0.045)
 		_hurt_camper(heavy * 1.1 * clampf(s / 14.0, 0.3, 1.2) / (1.0 + upgrades.ram * 0.6))
@@ -938,7 +1282,7 @@ func _ram() -> void:
 
 
 func bite(b: Beast, target: Array, dmg: float) -> void:
-	sound.play("bite", -4.0, rng.randf_range(0.9, 1.1))
+	sound.at("bite", b.position, 1.0)
 	if target[2] is Walker:
 		_hurt_walker(target[2], dmg)
 	else:
@@ -951,7 +1295,9 @@ func smash(b: Beast, at: Vector3, r: float, dmg: float) -> void:
 	at.y = Island.ground(at.x, at.z, at.y + 1.0)
 	fx.burst("stone", at, Vector3.UP, 1.4)
 	fx.burst("dust", at, Vector3.UP, 2.6)
-	sound.play("boom", -7.0, 1.3)
+	sound.at("stomp", at, 5.0)
+	sound.play("boom", -13.0, 1.35)
+	props.blast(at, r)
 	_shake = maxf(_shake, clampf(1.0 - at.distance_to(camera.position) / 40.0, 0.0, 0.8))
 	if at.distance_to(camper.position) < r + 2.0:
 		_hurt_camper(dmg)
@@ -965,6 +1311,7 @@ func smash(b: Beast, at: Vector3, r: float, dmg: float) -> void:
 
 
 func burn(_b: Beast, _at: Vector3, dmg: float) -> void:
+	sound.loop("fire", 0.9)
 	if driving or camper.position.distance_to(_at) < 5.0:
 		_hurt_camper(dmg, true)
 	if not driving:
@@ -985,19 +1332,20 @@ func _camper_hit(speed: float) -> void:
 func _hurt_camper(d: float, quiet := false) -> void:
 	if phase != PLAY:
 		return
-	camper.damage(d)
+	camper.damage(d * pow(0.7, _mercy))
 	if not quiet:
 		sound.play("metal", -8.0, rng.randf_range(0.9, 1.1))
+	camper.jolt(minf(6.0, d * 0.25) if not quiet else 0.0)
 	hud.pain(minf(1.0, d / 30.0))
 	if camper.hp <= 0.0:
-		blast(camper.position + Vector3.UP, 9.0, 60.0)
 		_die("De camper is gesloopt")
+		blast(camper.position + Vector3.UP, 9.0, 60.0)
 
 
 func _hurt_walker(w: Walker, d: float) -> void:
 	if phase != PLAY or not w.alive():
 		return
-	w.hurt(d)
+	w.hurt(d * pow(0.7, _mercy))
 	if w == me():
 		hud.pain(minf(1.0, d / 25.0))
 		_shake = maxf(_shake, 0.3)
@@ -1005,7 +1353,7 @@ func _hurt_walker(w: Walker, d: float) -> void:
 		w.down = 14.0
 		sound.play("down", -4.0)
 		if not mate().alive() and not me().alive():
-			_die("Pieter en Hylke zijn allebei neergegaan")
+			_die("Pieter en Hilke zijn allebei neergegaan")
 			return
 		hud.toast("%s is neer! Hou vol, over 14 seconden staat %s weer op" % [_name(w.who), _name(w.who)])
 		if w == me():
@@ -1031,7 +1379,9 @@ func beast_died(b: Beast) -> void:
 	var p := int(b.info.points * mult * (4.0 if b.boss else 1.0))
 	gain(p, b.label if _combo < 3 else "%s  ×%.1f" % [b.label, mult])
 	fx.burst("soul", b.center(), Vector3.UP, maxf(1.0, b.scale_of()))
-	sound.play("die_" + b.kind, -3.0, rng.randf_range(0.93, 1.07))
+	sound.at("die_" + b.kind, b.center(), 3.0)
+	if _combo >= 3:
+		sound.play("combo", -11.0, minf(1.7, 0.9 + _combo * 0.07))
 	if b.kind == "draak" or b.boss:
 		fx.explosion(b.center(), 1.5)
 		sound.play("boom")
@@ -1054,7 +1404,7 @@ func gain(p: int, why: String) -> void:
 func beast_voice(b: Beast) -> void:
 	var d := b.position.distance_to(focus())
 	if d < 130.0:
-		sound.play("roar_" + b.kind, clampf(-2.0 - d * 0.13, -24.0, 0.0), rng.randf_range(0.9, 1.1))
+		sound.at("roar_" + b.kind, b.center(), 6.0 if b.kind in ["trol", "draak"] else 3.0, 0.1)
 
 
 func _prey() -> Array:
@@ -1076,6 +1426,7 @@ func _step_beasts(delta: float) -> void:
 		b.step(delta, prey)
 		b.animate(delta)
 		var d: float = b.position.distance_to(eye)
+		_beast_steps(b, d)
 		if d > (260.0 if b.tribe == "" else 300.0) and b.alive():
 			# Weggereden: het gevecht telt dan niet als gewonnen, maar kan opnieuw.
 			if b.tribe != "" and running.has(b.tribe):
@@ -1261,7 +1612,7 @@ func _won_event(key: String) -> void:
 		hud.goal("Rijd over de snelweg naar het plein van Santa Ana")
 	gain(150 if not Story.PLACES[key].has("boss") else 500, "%s is veilig" % p.name)
 	sound.play("win_event", -3.0)
-	hud.say(["pieter", "hylke"][rng.randi() % 2], ["Goed geschoten! Verder langs de kust.", "Dat was op het nippertje.", "Zagen jullie dat? Wat een beest!", "Eén plek minder om bang voor te zijn.", "Snel weer de camper in!"][rng.randi() % 5])
+	hud.say(["pieter", "hilke"][rng.randi() % 2], ["Goed geschoten! Verder langs de kust.", "Dat was op het nippertje.", "Zagen jullie dat? Wat een beest!", "Eén plek minder om bang voor te zijn.", "Snel weer de camper in!"][rng.randi() % 5])
 
 
 ## Magisch water herstelt camper en mensen.
@@ -1354,11 +1705,12 @@ func _fuel_step(delta: float) -> void:
 	hud.hint("")
 	_wave_in -= delta
 	var level := 1 + int(furthest / Island.ring_len * 7.0)
-	if _wave_in <= 0.0 and fuelling < 0.88 and _living() < 7:
-		_wave_in = rng.randf_range(5.4, 7.8) - level * 0.2
+	if _wave_in <= 0.0 and fuelling < 0.88 and _living() < 6 - _mercy / 2:
+		_wave_in = rng.randf_range(5.6, 8.0) - level * 0.15 + _mercy * 1.2
 		var c := Vector3(station.x, station.y, station.z) if not station.is_empty() else camper.position
 		var roll := rng.randf()
-		if roll < 0.10 + level * 0.025 and level > 1:
+		var trolls := beasts.filter(func(b: Beast) -> bool: return b.alive() and b.kind == "trol").size()
+		if roll < 0.10 + level * 0.025 and level > 1 and trolls < (2 if _mercy == 0 else 1):
 			spawn("trol", _spot(c, 48, 62), "pomp")
 		elif roll < 0.5:
 			for i in 1 + level / 3:
@@ -1462,12 +1814,15 @@ func rocket_ready() -> float:
 
 func _music(_delta: float) -> void:
 	var d := 0.0
+	var big := 0.0
 	if phase == PLAY:
 		for b in beasts:
 			if b.alive():
 				var r := b.position.distance_to(focus())
 				if r < 90.0:
 					d = maxf(d, 0.65 if not b.boss and b.kind != "draak" else 1.0)
+				if (b.boss or b.kind == "draak") and r < 220.0:
+					big = 1.0
 		if fuelling >= 0.0:
 			d = maxf(d, 0.8)
-	sound.music(d)
+	sound.music(d, big, world.sky.night() if phase != TITLE else 0.0)

@@ -15,6 +15,7 @@ var game: Game
 var controls: Controls
 var menu := ""
 var on_target := false
+var on_prop := false
 var intro_step := 0
 
 var _root: Control
@@ -58,6 +59,17 @@ func _ready() -> void:
 	tr.name = "Kaartje"
 	tr.show_behind_parent = true
 	add_child(tr)
+	# Zachte donkere hoeken: het beeld krijgt meer diepte.
+	var vig := ColorRect.new()
+	var vm := ShaderMaterial.new()
+	vm.shader = preload("res://shaders/vignette.gdshader")
+	vig.material = vm
+	vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vig.show_behind_parent = true
+	vig.name = "Hoeken"
+	add_child(vig)
+	move_child(vig, 0)
 	_black.color = Color(0.02, 0.015, 0.025, 0)
 	_black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,6 +185,7 @@ func _draw() -> void:
 		return
 	_draw_map()
 	_draw_meters(s)
+	_draw_foes(s)
 	_draw_cross(s * 0.5)
 	_str(BOLD, Vector2(s.x - 26, 118 if controls.touch else 50), "%d" % int(round(_shown_points)), 38, IVORY, 2)
 	_str(BOLD, Vector2(s.x - 26, 138 if controls.touch else 70), "PUNTEN", 15, Color(AMBER, 0.95), 2)
@@ -205,7 +218,7 @@ func _draw() -> void:
 	elif _hint != "" and not _hint.begins_with("E  ") and not _hint.begins_with("F  "):
 		_str(BOLD, Vector2(s.x * 0.5, s.y * 0.64), _hint, 22, IVORY, 1)
 	if _toast_t > 0.0:
-		_str(BOLD, Vector2(s.x * 0.5, s.y * 0.60), _toast, 22, Color(AMBER, clampf(_toast_t * 2.0, 0, 1)), 1)
+		_str(BOLD, Vector2(s.x * 0.5, s.y * 0.76), _toast, 22, Color(AMBER, clampf(_toast_t * 2.0, 0, 1)), 1)
 	if _say_t > 0.0 and _say.size() == 2:
 		var a := clampf(_say_t * 2.0, 0.0, 1.0)
 		var t: String = _say[1]
@@ -297,6 +310,7 @@ func _draw_meters(s: Vector2) -> void:
 		var low := c.fuel < c.tank * 0.2
 		_label_bar("BENZINE", Vector2(x, y + 20), w, c.fuel / c.tank, AMBER if not low or fmod(game.elapsed, 0.7) < 0.42 else RED)
 		var gx := x + w + 24.0
+		_label_bar("TURBO", Vector2(gx + 112, y - 2), 92, c.turbo_left, Color(0.45, 0.78, 1.0) if c.turbo_left > 0.15 else Color(IVORY, 0.5))
 		_label_bar("KANON", Vector2(gx, y - 2), 92, 1.0 - game.heat(), SEA if not game.jammed() else RED)
 		if game.upgrades.raket > 0:
 			_label_bar("RAKET", Vector2(gx, y + 20), 92, game.rocket_ready(), SEA if game.rocket_ready() >= 1.0 else Color(IVORY, 0.5))
@@ -304,7 +318,7 @@ func _draw_meters(s: Vector2) -> void:
 		var y := s.y - 34.0
 		var x := s.x * 0.5
 		for i in 2:
-			var who: String = ["pieter", "hylke"][i]
+			var who: String = ["pieter", "hilke"][i]
 			var w: Walker = game.walkers[who]
 			var p := Vector2(x + (-230 if i == 0 else 20), y)
 			_label_bar(who.to_upper() + ("" if w.alive() else "  STAAT OP OVER %d" % int(ceil(w.down))), p, 210, w.hp / 100.0, (AMBER if who == game.active else IVORY) if w.hp > 30 else RED)
@@ -316,7 +330,7 @@ func _label_bar(t: String, p: Vector2, w: float, f: float, c: Color) -> void:
 
 
 func _draw_cross(c: Vector2) -> void:
-	var col := Color(RED if on_target else IVORY, 0.9)
+	var col := Color(RED if on_target else (AMBER if on_prop else IVORY), 0.9)
 	var g := 7.0
 	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		draw_line(c + d * g, c + d * (g + 8), Color(0, 0, 0, 0.5), 3.4)
@@ -327,8 +341,38 @@ func _draw_cross(c: Vector2) -> void:
 			draw_line(c + d * 9, c + d * 16, Color(AMBER if _mark_head else IVORY, _mark), 2.4)
 
 
+## Balkje boven gewonde wezens, en een pijl aan de rand voor wie buiten beeld zit.
+func _draw_foes(s: Vector2) -> void:
+	var cam := game.camera
+	var mid := s * 0.5
+	for b in game.beasts:
+		if not b.alive() or b.boss:
+			continue
+		var d := b.position.distance_to(game.focus())
+		if d > 85.0:
+			continue
+		var top := b.center() + Vector3.UP * (float(b.info.ball[1]) * b.scale_of() + 0.7)
+		var seen := not cam.is_position_behind(top)
+		var p := cam.unproject_position(top) if seen else Vector2.ZERO
+		if seen and Rect2(Vector2.ZERO, s).has_point(p):
+			if b.hp < b.max_hp:
+				_bar(p + Vector2(-24, -8), 48, 5, b.hp / b.max_hp, RED, 0.6)
+			continue
+		var l := cam.global_transform.affine_inverse() * b.center()
+		var dir := Vector2(l.x, l.z * 0.6).normalized()
+		var q := mid + dir * Vector2(s.x * 0.5 - 60.0, s.y * 0.5 - 70.0)
+		var side := dir.orthogonal()
+		var f := clampf(1.3 - d / 85.0, 0.3, 1.0)
+		draw_colored_polygon(PackedVector2Array([q + dir * 15.0, q - dir * 6.0 + side * 11.0, q - dir * 6.0 - side * 11.0]), Color(RED, f))
+
+
 func _draw_banner(s: Vector2) -> void:
 	var a := clampf(minf((6.5 - _banner_t) * 1.8, _banner_t * 1.4), 0.0, 1.0)
+	if game._aiming > 0.4:
+		# Tijdens een gevecht blijft het midden vrij: klein bovenaan, naast de kaart.
+		_str(TITLE_FONT, Vector2(216, 92), _banner[0], 30, Color(IVORY, a))
+		_str(TEXT, Vector2(216, 117), _banner[1], 19, Color(IVORY, a * 0.9))
+		return
 	var y := s.y * 0.23
 	var w := TITLE_FONT.get_string_size(_banner[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 54).x
 	_str(BOLD, Vector2(s.x * 0.5, y - 50), _banner[2], 18, Color(AMBER, a), 1)
@@ -460,7 +504,7 @@ func show_title(saved: bool) -> void:
 	if saved:
 		h.add_child(_button("Verder rijden", func() -> void: game.resume_saved(), 28, true))
 	h.add_child(_button("Speel als Pieter", func() -> void: game.start("pieter"), 28, not saved))
-	h.add_child(_button("Speel als Hylke", func() -> void: game.start("hylke"), 28, not saved))
+	h.add_child(_button("Speel als Hilke", func() -> void: game.start("hilke"), 28, not saved))
 	v.add_child(_shrink(_label("Onderweg kun je altijd wisselen", TEXT, 18, Color(IVORY, 0.65))))
 
 
@@ -469,12 +513,12 @@ func intro(who: String) -> void:
 	_line_t = 0.0
 	fade_to(1.0)
 	_black_to = 0.0
-	var other := "Hylke" if who == "pieter" else "Pieter"
+	var other := "Hilke" if who == "pieter" else "Pieter"
 	_lines = [
 		["", "Luchthaven Gran Canaria, vlak voor zonsondergang", 0],
-		["Hylke", "Zeven dagen, een camper en een heel eiland. Ik heb de route klaar!", 1],
+		["Hilke", "Zeven dagen, een camper en een heel eiland. Ik heb de route klaar!", 1],
 		["Pieter", "En de man van de verhuur gaf me dit geweer mee. Voor de hagedissen, zei hij.", 1],
-		["Hylke", "Hagedissen? Die zijn hier toch schattig?", 1],
+		["Hilke", "Hagedissen? Die zijn hier toch schattig?", 1],
 		["Pieter", "Hij zei ook dat er een kanon op het dak zit. En dat we voor de laatste draak in Las Palmas moeten zijn.", 2],
 		[who.capitalize(), "%s, instappen. We rijden het hele eiland rond, en we komen er levend uit." % other, 2],
 	]
@@ -542,9 +586,12 @@ func _pause() -> void:
 	v.add_child(_shrink(_button("Kaart", func() -> void: open("map"), 24)))
 	v.add_child(_shrink(_button("Reisboek", func() -> void: open("log"), 24)))
 	v.add_child(_shrink(_button("Geluid aan/uit", func() -> void: game.sound.toggle(), 24)))
+	v.add_child(_shrink(_button("Beeld:  " + game.quality.label(), func() -> void:
+		game.quality.cycle()
+		open("pause"), 24)))
 	v.add_child(_shrink(_button("Opnieuw vanaf laatste tankbeurt", func() -> void: game.retry(false), 24)))
 	if not controls.touch:
-		var t := "ZQSD of pijltjes: rijden en lopen     Muis: kijken en schieten     Rechtermuisknop of R: raket     E: in- en uitstappen     F: tanken\nSpatie: handrem of springen     Shift: rennen     Tab: wisselen     M: kaart     L: reisboek     H: toeter     Backspace: terug naar de weg"
+		var t := "ZQSD of pijltjes: rijden en lopen     Muis: kijken en schieten     Rechtermuisknop: inzoomen     R: raket     E: in- en uitstappen     F: tanken\nSpatie: handrem of springen     Shift: turbo of rennen     Tab: wisselen     M: kaart     L: reisboek     H: toeter     Backspace: terug naar de weg"
 		var l := _label(t, TEXT, 19, Color(IVORY, 0.75))
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(_shrink(l))
@@ -780,7 +827,7 @@ func show_win() -> void:
 	v.add_child(_shrink(_label("Las Palmas, bij zonsopgang", TEXT, 24, AMBER)))
 	v.add_child(_shrink(_label("Jullie zijn rond!", TITLE_FONT, 78)))
 	var min_ := int(game.elapsed / 60.0)
-	for t: String in ["Pieter en Hylke hebben Gran Canaria overleefd", "%d punten verdiend     %d beesten verslagen     %d van de %d plekken bezocht     %d minuten onderweg" % [game.earned, game.kills, game.stamps.size(), Story.PLACES.size(), min_]]:
+	for t: String in ["Pieter en Hilke hebben Gran Canaria overleefd", "%d punten verdiend     %d beesten verslagen     %d van de %d plekken bezocht     %d minuten onderweg" % [game.earned, game.kills, game.stamps.size(), Story.PLACES.size(), min_]]:
 		v.add_child(_shrink(_label(t, TEXT, 25)))
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 14

@@ -5,7 +5,8 @@ extends Node3D
 const ROOT := 8192.0
 const GRID := 32
 
-var detail := 1.7
+var detail := 1.5
+static var _height_tex: ImageTexture
 
 var _mesh: ArrayMesh
 var _material := ShaderMaterial.new()
@@ -15,13 +16,19 @@ var _last := Vector3.INF
 var _ranges := {}
 
 
+static func height_tex() -> ImageTexture:
+	if _height_tex == null:
+		_height_tex = ImageTexture.create_from_image(Island.height_image)
+	return _height_tex
+
+
 func _ready() -> void:
 	_mesh = _grid()
 	var normals := Island.height_image.duplicate() as Image
 	normals.bump_map_to_normal_map(1.0 / Island.CELL)
 	normals.generate_mipmaps()
 	_material.shader = preload("res://shaders/terrain.gdshader")
-	_material.set_shader_parameter("heights", ImageTexture.create_from_image(Island.height_image))
+	_material.set_shader_parameter("heights", height_tex())
 	_material.set_shader_parameter("normals", ImageTexture.create_from_image(normals))
 	_material.set_shader_parameter("colors", preload("res://textures/ground.webp"))
 	_material.set_shader_parameter("ground_detail", preload("res://textures/ground_detail.webp"))
@@ -54,6 +61,10 @@ func _grid() -> ArrayMesh:
 	return m
 
 
+func redo() -> void:
+	_last = Vector3.INF
+
+
 func update(eye: Vector3) -> void:
 	if eye.distance_squared_to(_last) < 100.0:
 		return
@@ -80,7 +91,7 @@ func update(eye: Vector3) -> void:
 		var mm: Vector2 = want[k]
 		m.transform = Transform3D(Basis.from_scale(Vector3(k.z, k.z, k.z)), Vector3(k.x, 0, k.y))
 		m.custom_aabb = AABB(Vector3(0, (mm.x - k.z * 0.06) / k.z, 0), Vector3(1, (mm.y - mm.x + k.z * 0.06) / k.z, 1))
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k.z <= 512.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if k.z <= 256.0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_used[k] = m
 
 

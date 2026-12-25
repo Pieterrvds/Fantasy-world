@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://dykpgudcac78t"
-path="res://.godot/imported/hylke.glb-df62145465a9342dfe45121c2cbee5db.scn"
+path="res://.godot/imported/hilke.glb-2ae2000e4c85360f02bd85265b055c3f.scn"
 
 [deps]
 
-source_file="res://models/hylke.glb"
-dest_files=["res://.godot/imported/hylke.glb-df62145465a9342dfe45121c2cbee5db.scn"]
+source_file="res://models/hilke.glb"
+dest_files=["res://.godot/imported/hilke.glb-2ae2000e4c85360f02bd85265b055c3f.scn"]
 
 [params]
 

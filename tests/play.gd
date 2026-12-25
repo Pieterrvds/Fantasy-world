@@ -16,7 +16,10 @@ func _go() -> void:
 	game = load("res://scenes/main.tscn").instantiate()
 	root.add_child(game)
 	game.set_process(false)
-	await run(0.3)
+	game.quality.auto = false
+	game.quality.level = int(OS.get_environment("BEELD")) if OS.has_environment("BEELD") else 2
+	game.quality.apply()
+	await run(0.8)
 	for i in range(1, a.size()):
 		await _scene(a[i])
 	quit()
@@ -85,6 +88,48 @@ func _scene(s: String) -> void:
 			game.controls.pilot = func() -> void: game.controls.fire = true
 			await run(0.8); print("geweer ", game.me().human.gun.global_transform, " mens ", game.me().global_transform, " richt ", game.me().human.aim, " zichtbaar ", game.me().human.gun.is_visible_in_tree(), " grond ", Island.height(game.me().position.x, game.me().position.z), " breedte ", Island.widths[6]); await snap("schieten")
 			game.controls.pilot = Callable()
+		"drift":  # drift:s
+			at(float(q[1]))
+			game.camper.vel = game.camper.forward() * 21.0
+			game.controls.pilot = func() -> void:
+				game.controls.move = Vector2(1, 1); game.controls.hand_brake = true
+			await run(0.75); await snap("drift")
+			game.controls.pilot = Callable()
+		"spullen":  # spullen:soort:n  bij het n-de voorwerp van die soort, en er dan doorheen
+			play()
+			var l := game.props.items.filter(func(i: Props.Item) -> bool: return i.kind == int(q[1]))
+			var it: Props.Item = l[int(q[2])]
+			var best := 0
+			for k in Island.roads[0].to: if Island.pts[k].distance_squared_to(it.home) < Island.pts[best].distance_squared_to(it.home): best = k
+			at(best * 4.0 - 26.0)
+			await run(1.0); await snap("spullen")
+			var d := Island.ring_dir(best * 4.0)
+			game.camper.place(it.home - d * 9.0, d); game.camper.vel = d * 17.0
+			game.controls.pilot = func() -> void: game.controls.move = Vector2(0, 1)
+			await run(0.85); await snap("erdoor")
+			game.controls.pilot = Callable()
+		"zoom":  # zoom:s:soort:afstand
+			at(float(q[1]))
+			game.spawn(q[2], game.camper.position + game.camper.forward() * float(q[3]))
+			game.controls.pilot = func() -> void:
+				game.controls.zoom = true
+				if game.beasts.size():
+					var t: Vector3 = game.beasts[0].center() - game.camera.position
+					game.cam_yaw = lerp_angle(game.cam_yaw, atan2(-t.x, -t.z), 0.2)
+					game.cam_pitch = lerpf(game.cam_pitch, asin(t.normalized().y), 0.2)
+			await run(0.8); await snap("zoom"); game.controls.zoom = false
+			game.controls.pilot = Callable()
+		"grond":  # grond:s  te voet naast de weg
+			at(float(q[1]))
+			game.camper.position += game.camper.right() * -9.0
+			game._leave()
+			for w: Walker in game.walkers.values(): w.position += game.camper.right() * -11.0; w.position.y = Island.ground(w.position.x, w.position.z)
+			await run(0.2)
+			game.cam_yaw = game.camper.yaw + 0.7; game.cam_pitch = -0.28
+			await run(0.8); await snap("grond")
+			game.me().position = game.camper.position + game.camper.right() * -1.8; game.cam_yaw = game.camper.yaw + 1.6; game.cam_pitch = -0.1
+			await run(0.6); await snap("naast")
+			game._enter()
 		"rijden":
 			at(float(q[1]))
 			game.controls.pilot = func() -> void: game.controls.move = Vector2(0, 1)

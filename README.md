@@ -1,6 +1,6 @@
 # Fantasy World
 
-Een 3D-avontuur op een nagebouwd Gran Canaria. Pieter en Hylke landen op de luchthaven, stappen in hun camper en moeten
+Een 3D-avontuur op een nagebouwd Gran Canaria. Pieter en Hilke landen op de luchthaven, stappen in hun camper en moeten
 levend het hele eiland rond, tot het plein van Santa Ana in Las Palmas. Onderweg wachten tibicena's, reuzenhagedissen,
 trollen en draken.
 
@@ -22,16 +22,19 @@ trollen en draken.
 |---|---|
 | Rijden en lopen | ZQSD (azerty), WASD (qwerty) of pijltjes |
 | Kijken en schieten | muis en linkermuisknop |
-| Raket | rechtermuisknop of R |
+| Inzoomen | rechtermuisknop |
+| Raket | R of middelste muisknop |
 | In- en uitstappen | E |
 | Tanken, garage | F |
 | Handrem, springen | spatie |
-| Rennen | shift |
-| Wisselen tussen Pieter en Hylke | tab |
+| Turbo, rennen | shift |
+| Wisselen tussen Pieter en Hilke | tab |
 | Kaart, reisboek, pauze | M, L, P |
 | Vast? Terug naar de weg | backspace |
 
-Op een aanraakscherm verschijnen knoppen.
+De turbo laadt op door te driften en beesten te overrijden. Op een aanraakscherm verschijnen knoppen.
+
+Het spel past de beeldkwaliteit zelf aan je computer aan. In het pauzemenu (P) kies je bij "Beeld" zelf een niveau.
 
 ## Zelf bouwen
 

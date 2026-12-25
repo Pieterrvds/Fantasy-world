@@ -1,8 +1,8 @@
 class_name Human
 extends Node3D
-## Pieter of Hylke: laadt het model en beweegt het skelet met wiskunde in plaats van met opnames.
+## Pieter of Hilke: laadt het model en beweegt het skelet met wiskunde in plaats van met opnames.
 
-const MODELS := {"pieter": preload("res://models/pieter.glb"), "hylke": preload("res://models/hylke.glb")}
+const MODELS := {"pieter": preload("res://models/pieter.glb"), "hilke": preload("res://models/hilke.glb")}
 
 enum { IDLE, SIT, DRIVE }
 

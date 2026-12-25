@@ -28,7 +28,7 @@ void sky() {
 		vec3 c = floor(g);
 		float h = hash(c);
 		float star = step(0.9965, h) * smoothstep(0.5, 0.1, length(fract(g) - 0.5));
-		star *= 0.6 + 0.4 * sin(TIME * (1.0 + h * 40.0) + h * 900.0);
+		star *= 0.55 + 0.45 * fract(h * 7919.0);
 		float milky = texture(noise, vec2(atan(e.x, e.z) * 0.4, e.y * 0.7 + 0.2)).r;
 		col += (vec3(0.8, 0.88, 1.0) * star * 1.5 + vec3(0.10, 0.11, 0.17) * pow(milky, 3.0) * 0.6) * night * smoothstep(0.02, 0.25, up);
 		float m = dot(e, moon_dir);

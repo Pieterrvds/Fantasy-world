@@ -22,6 +22,9 @@ var _clock := 0.0
 var plane: Node3D
 
 
+var falls: Array[Vector3] = []
+
+
 func _ready() -> void:
 	solid.vertex_color_use_as_albedo = true
 	solid.vertex_color_is_srgb = true
@@ -651,6 +654,7 @@ func _falls() -> void:
 ## Een rotswand met water dat eruit valt, op de kant waar de berg het steilst oploopt.
 func _waterfall(key: String, high: float, wide: float, tint: Color, magic: float) -> void:
 	var p := _at(key)
+	falls.append(p)
 	var best := Vector3.FORWARD
 	var up := -INF
 	for i in 24:

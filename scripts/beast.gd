@@ -45,6 +45,7 @@ var _breath: CPUParticles3D
 var _side := 1.0 if randf() > 0.5 else -1.0
 var _mats: Array = []
 var _airborne := false
+var foot := 0
 var _howl := randf_range(1.0, 5.0)
 
 

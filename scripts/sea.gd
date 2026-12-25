@@ -11,6 +11,6 @@ func _ready() -> void:
 	mesh = p
 	material_.shader = preload("res://shaders/sea.gdshader")
 	material_.set_shader_parameter("noise", preload("res://textures/noise.webp"))
-	material_.set_shader_parameter("heights", ImageTexture.create_from_image(Island.height_image))
+	material_.set_shader_parameter("heights", Terrain.height_tex())
 	material_override = material_
 	cast_shadow = SHADOW_CASTING_SETTING_OFF
