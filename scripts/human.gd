@@ -40,9 +40,13 @@ func setup(who: String) -> Human:
 		_parent_rest[n] = skeleton.get_bone_global_rest(p).basis.get_rotation_quaternion() if p >= 0 else Quaternion.IDENTITY
 	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
 		mi.extra_cull_margin = 1.0
+		if mi.name.begins_with("Pony"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.mesh.surface_get_material(s) as StandardMaterial3D
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED if mat.resource_name == "haar" else BaseMaterial3D.CULL_BACK
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED if mat.resource_name in ["haar", "pony", "wimper", "horloge"] else BaseMaterial3D.CULL_BACK
+			if mat.albedo_texture and mat.resource_name in ["haar", "pony", "wimper"]:
+				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS if mat.resource_name != "wimper" else BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.vertex_color_use_as_albedo = true
 			mat.albedo_color = Color.WHITE
 			if mat.resource_name in ["stof", "denim"]:

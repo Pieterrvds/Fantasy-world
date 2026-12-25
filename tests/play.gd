@@ -83,6 +83,16 @@ func _scene(s: String) -> void:
 		"start":
 			play(); print(game.me().position, " terrein ", Island.height(game.me().position.x, game.me().position.z), " weg ", Island.road(game.me().position.x, game.me().position.z, game.me().position.y))
 			await run(3.0); await snap("start")
+		"hilke":  # Hilke als speler: van achter, van opzij, van voor en vurend
+			play()
+			game.active = "hilke"
+			await run(1.0); game.hud._banner_t = 0.0
+			var y := game.cam_yaw
+			for k: float in [0.0, 1.5, 2.8]:
+				game.cam_yaw = y + k; game.cam_pitch = -0.08
+				await run(0.5); await snap("hilke")
+			game.cam_yaw = y; game.controls.pilot = func() -> void: game.controls.fire = true
+			await run(0.7); await snap("vuur"); game.controls.pilot = Callable()
 		"lopen":
 			play()
 			await run(1.0, func() -> void: game.controls.pilot = func() -> void: game.controls.move = Vector2(0, 1))
